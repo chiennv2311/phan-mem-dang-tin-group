@@ -1,0 +1,297 @@
+'use strict';
+(() => {
+  const CFG = window.MHA_CONFIG, KEY = 'mha_session';
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const app = $('#app'), modal = $('#modal');
+  const PAGES = { post: 'Đăng bài', tpl: 'Tin mẫu', rep: 'Báo cáo', group: 'Nhóm', acc: 'Tài khoản FB', cal: 'Lịch đăng', user: 'Người dùng', set: 'Cài đặt' };
+  const MAINS = ['post', 'tpl', 'rep'];
+  const RANGES = { today: 'Hôm nay', yesterday: 'Hôm qua', week: 'Tuần này', lastWeek: 'Tuần trước', month: 'Tháng này', lastMonth: 'Tháng trước', '3months': 'Trong vòng 3 tháng', year: 'Năm nay', lastYear: 'Năm trước' };
+  const DAYS = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  const POST = { success: ['Đã đăng', ''], pending: ['Chờ duyệt', 'wait'], failed: ['Thất bại', 'bad'] };
+  const ACC = { active: ['Đang đăng nhập', ''], logging_in: ['Chờ đăng nhập trên máy tính', 'wait'], logged_out: ['Đã đăng xuất', 'bad'], blocked: ['Bị Facebook hạn chế', 'bad'] };
+  const LIST = { TaiKhoanFB: () => D.status.accounts, Nhom: () => D.groups, TinMau: () => D.templates };
+  let D = null, page = 'post', tplId = null, draft = null, filter = '', range = 'today', timer = 0, token = localStorage.getItem(KEY);
+
+  /* ---- Kết nối ---- */
+  async function api(action, data = {}) {
+    let j;
+    try {
+      const r = await fetch(CFG.API_URL, { method: 'POST', body: JSON.stringify({ ...data, action, token }) });
+      j = await r.json();
+    } catch { throw new Error('Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.'); }
+    if (j.auth) { signOut(j.error); throw new Error(j.error); }
+    if (!j.ok) throw new Error(j.error);
+    return j.data;
+  }
+  let toastTimer;
+  function toast(m) { $('#toast').textContent = m; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 5000); }
+  /** Chạy một thao tác: khoá nút, báo lỗi, tải lại dữ liệu. */
+  async function act(btn, fn, done) {
+    if (btn) btn.disabled = true;
+    try { await fn(); if (done) toast(done); return true; } catch (e) { toast(e.message); return false; } finally { if (btn?.isConnected) btn.disabled = false; }
+  }
+  async function reload() { D = await api('bootstrap'); render(); }
+  function signOut(msg = '') { token = null; D = null; localStorage.removeItem(KEY); clearTimeout(timer); modal.close(); login(msg); }
+
+  /* ---- Đăng nhập ---- */
+  function login(msg = '') {
+    app.innerHTML = `<section class="login"><img src="assets/icon.svg" alt=""><h1>Mai Home Auto</h1>
+      <p>Xin chào! Đăng nhập Gmail đã được cấp quyền để bắt đầu.</p><div id="g"></div><p class="err" role="alert">${esc(msg)}</p></section>`;
+    if (!CFG.API_URL) { $('.err').textContent = 'Phần mềm chưa được nối với máy chủ dữ liệu. Hãy điền API_URL trong file config.js.'; return; }
+    const show = () => {
+      google.accounts.id.initialize({ client_id: CFG.CLIENT_ID, callback: onGoogle });
+      if ($('#g')) google.accounts.id.renderButton($('#g'), { theme: 'filled_blue', size: 'large', text: 'signin_with', locale: 'vi' });
+    };
+    if (window.google?.accounts) return show();
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client'; s.onload = show;
+    s.onerror = () => { if ($('.err')) $('.err').textContent = 'Không tải được nút đăng nhập Google. Hãy kiểm tra mạng rồi tải lại trang.'; };
+    document.head.append(s);
+  }
+  async function onGoogle(r) {
+    $('.err').textContent = 'Đang đăng nhập...';
+    try {
+      token = (await api('login', { idToken: r.credential })).token;
+      localStorage.setItem(KEY, token);
+      await open();
+    } catch (e) { if ($('.err')) $('.err').textContent = e.message; }
+  }
+  async function open() {
+    app.innerHTML = '<p class="boot">Đang tải dữ liệu...</p>';
+    try { D = await api('bootstrap'); } catch (e) {
+      if (token) { app.innerHTML = `<div class="boot"><p>${esc(e.message)}</p><br><button class="main" id="again">Thử lại</button></div>`; $('#again').onclick = open; }
+      return;
+    }
+    shell(); render(); tick();
+  }
+  function shell() {
+    app.innerHTML = `<div class="shell"><header><img src="assets/icon.svg" alt=""><h1>Mai Home Auto</h1><span class="who">${esc(D.me)}</span><button data-do="logout">Đăng xuất</button></header>
+      <nav aria-label="Menu chính">${Object.entries(PAGES).map(([k, v]) => `<button data-page="${k}" class="${MAINS.includes(k) ? '' : 'extra'}">${v}</button>`).join('')}<button class="more" data-do="more">Thêm</button></nav><main></main></div>`;
+  }
+  /** Cập nhật trạng thái định kỳ; chỉ vẽ lại phần thay đổi. */
+  function tick() {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (!document.hidden && D) {
+        try {
+          const s = await api('status');
+          if (!D) return;
+          s.accounts.forEach(a => { const o = D.status.accounts.find(x => x.id === a.id); if (o && dirty.has('TaiKhoanFB')) a.selected = o.selected; });
+          const before = JSON.stringify(D.status.accounts);
+          D.status = s;
+          if (page === 'post') { live(); if (before !== JSON.stringify(s.accounts)) fill('#accs', pickList('TaiKhoanFB')); }
+          if (page === 'acc' && before !== JSON.stringify(s.accounts)) { D.groups = (await api('bootstrap')).groups; render(); }
+        } catch { /* lần sau thử lại */ }
+      }
+      if (D) tick();
+    }, D?.status.status === 'running' ? 8000 : 15000);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && D) { api('status').then(s => { if (D) { D.status = s; if (page === 'post') live(); } }).catch(() => {}); } });
+
+  /* ---- Lựa chọn (tự lưu) ---- */
+  const dirty = new Map();
+  let saving = Promise.resolve();
+  function markDirty(tab) { clearTimeout(dirty.get(tab)); dirty.set(tab, setTimeout(() => flush().catch(e => toast(e.message)), 900)); }
+  function flush() {
+    const tabs = [...dirty.keys()];
+    tabs.forEach(t => { clearTimeout(dirty.get(t)); });
+    saving = saving.catch(() => {}).then(async () => {
+      for (const t of tabs) { await api('select', { tab: t, on: LIST[t]().filter(x => x.selected).map(x => x.id) }); dirty.delete(t); }
+    });
+    return saving;
+  }
+  const pickList = (tab, only = () => true) => LIST[tab]().filter(only).map(x => {
+    const sub = tab === 'TaiKhoanFB' ? tag(ACC[x.status]) : tab === 'TinMau' ? `<span class="hint">${x.images.length} ảnh</span>` : '';
+    return `<label class="item"><input type="checkbox" data-tab="${tab}" value="${esc(x.id)}" ${x.selected ? 'checked' : ''}><span class="t"><span>${esc(x.name)}</span>${sub}</span></label>`;
+  }).join('') || `<p class="empty">${{ TaiKhoanFB: 'Chưa có tài khoản nào. Thêm trong mục Tài khoản FB.', TinMau: 'Chưa có tin nào. Soạn trong mục Tin mẫu.', Nhom: filter ? 'Không có nhóm khớp.' : 'Chưa có nhóm nào. Thêm trong mục Nhóm.' }[tab]}</p>`;
+  const when = t => t.slice(0, 16).replace(/(\d+)-(\d+)-(\d+) (.*)/, '$4 ngày $3/$2/$1');
+  const tag = ([t, c] = ['', '']) => `<span class="tag ${c}">${esc(t)}</span>`;
+  const fill = (s, h) => { const e = $(s); if (e) e.innerHTML = h; };
+  const match = g => g.name.toLowerCase().includes(filter.toLowerCase());
+  const count = () => `${D.groups.filter(g => g.selected).length}/${D.groups.length}`;
+  const row = r => `<div class="item"><span class="t"><a href="${esc(r.groupUrl)}" target="_blank" rel="noopener">${esc(r.groupName)}</a><span class="hint">${esc(when(r.time))} · ${esc(r.accountName || '-')} · ${esc(r.templateName || '-')}</span>${r.error ? `<span>${esc(r.error)}</span>` : ''}</span>${tag(POST[r.status])}${r.content ? `<button class="link" data-do="view" data-id="${esc(r.id)}">Xem</button>` : ''}</div>`;
+
+  /* ---- Các trang ---- */
+  const VIEW = {
+    post: () => `<div class="page p-post"><section class="card ctrl" id="ctrl"></section>
+      <div class="side"><section class="card"><h2>Tài khoản</h2><div class="scroll" id="accs">${pickList('TaiKhoanFB')}</div></section>
+      <section class="card"><h2>Tin mẫu</h2><div class="scroll">${pickList('TinMau')}</div></section></div>
+      <section class="card"><div class="head"><h2>Nhóm <span id="gc">${count()}</span></h2><button class="link" data-do="all">Chọn tất cả</button><button class="link" data-do="none">Bỏ chọn</button></div>
+        <input type="search" id="find" placeholder="Tìm nhóm" aria-label="Tìm nhóm" value="${esc(filter)}"><div class="scroll" id="groups">${pickList('Nhom', match)}</div></section>
+      <section class="card recent"><h2>Vừa đăng</h2><div class="scroll" id="recent"></div></section></div>`,
+
+    tpl: () => {
+      const t = D.templates.find(x => x.id === tplId) || (tplId === 'new' ? null : D.templates[0]);
+      tplId = t ? t.id : 'new';
+      const v = draft || t || { name: '', content: '' };
+      return `<div class="page p-tpl"><section class="card"><h2>Tin mẫu ${D.templates.length}/3</h2><div>${D.templates.map(x => `<button class="pick" data-tpl="${esc(x.id)}" aria-current="${x.id === tplId}">${esc(x.name)}</button>`).join('')}
+        <button class="pick" data-tpl="new" aria-current="${tplId === 'new'}" ${D.templates.length >= 3 ? 'disabled' : ''}>+ Thêm tin</button></div></section>
+        <section class="card"><form class="edit" id="tplform"><label class="f">Tên tin<input name="name" maxlength="100" required value="${esc(v.name)}"></label>
+        <label class="f body">Nội dung <span class="hint">AI viết lại từ bản này và giữ nguyên số liệu. Có thể dùng {ten} và {hotline}.</span><textarea name="content" maxlength="8000" required>${esc(v.content)}</textarea></label>
+        ${t ? `<div class="imgs">${t.images.map(i => `<figure><img src="${esc(i.thumb)}" alt="${esc(i.name)}"><button type="button" data-do="delimg" data-id="${esc(i.id)}" aria-label="Xoá ảnh ${esc(i.name)}">✕</button></figure>`).join('') || '<span>Chưa có ảnh.</span>'}</div>` : '<p>Lưu tin trước, sau đó thêm ảnh.</p>'}
+        <div class="foot">${t ? `<button type="button" data-do="deltpl">Xoá tin</button><button type="button" data-do="pickimg" ${t.images.length >= 10 ? 'disabled' : ''}>Thêm ảnh (${t.images.length}/10)</button><button type="button" data-do="preview">Thử AI viết lại</button><input type="file" id="files" accept="image/*" multiple hidden>` : ''}<button class="main">Lưu tin</button></div></form></section></div>`;
+    },
+
+    rep: () => `<div class="page p-rep"><section class="card top"><select id="range" aria-label="Thời gian">${Object.entries(RANGES).map(([k, v]) => `<option value="${k}" ${k === range ? 'selected' : ''}>${v}</option>`).join('')}</select><div id="sum" class="head">Đang tải...</div></section>
+      <section class="card"><h2>Theo tài khoản</h2><div class="scroll" id="byacc"></div></section><section class="card"><h2>Theo tin mẫu</h2><div class="scroll" id="bytpl"></div></section>
+      <section class="card"><div class="head"><h2>Chi tiết</h2><a href="${esc(D.sheetUrl)}" target="_blank" rel="noopener">Mở Google Sheet</a></div><div class="scroll" id="replist"></div></section></div>`,
+
+    group: () => `<div class="page p-two"><section class="card"><div class="head"><h2>Danh sách nhóm (${D.groups.length})</h2><button data-do="delgroups">Xoá nhóm đã đánh dấu</button></div>
+      <div class="scroll">${D.groups.map(g => `<label class="item"><input type="checkbox" class="mark" value="${esc(g.id)}"><span class="t"><span>${esc(g.name)}</span><span class="hint">${esc(members(g))}</span></span><a href="${esc(g.url)}" target="_blank" rel="noopener">Mở</a></label>`).join('') || '<p class="empty">Chưa có nhóm nào.</p>'}</div></section>
+      <section class="card"><h2>Thêm nhóm</h2><form class="form" id="groupform"><label class="f">Dán link nhóm, mỗi dòng một nhóm<textarea name="text" rows="7" required placeholder="Nhà đất Hà Nội https://www.facebook.com/groups/..."></textarea></label>
+      <label class="f">Tài khoản là thành viên<select name="accountId"><option value="">Tất cả tài khoản</option>${D.status.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label><div class="foot"><button class="main">Thêm nhóm</button></div></form>
+      <h2>Quét nhóm đã tham gia</h2><div>${D.status.accounts.map(a => `<div class="item"><span class="t"><span>${esc(a.name)}</span><span class="hint">${esc(a.command === 'scan' ? 'Đang quét trên máy tính...' : a.note)}</span></span><button data-do="cmd" data-cmd="scan" data-id="${esc(a.id)}" ${a.status !== 'active' || a.command ? 'disabled' : ''}>Quét nhóm</button></div>`).join('') || '<p class="empty">Hãy thêm tài khoản Facebook trước.</p>'}</div></section></div>`,
+
+    acc: () => `<div class="page p-two"><section class="card"><h2>Tài khoản Facebook ${D.status.accounts.length}/3</h2><div class="scroll">${D.status.accounts.map(a => `<div class="item" style="flex-wrap:wrap"><span class="t"><b>${esc(a.name)}</b>${tag(ACC[a.status])}<span class="hint">${esc({ login: 'Cửa sổ Facebook sẽ mở trên máy tính.', scan: 'Đang quét nhóm...', logout: 'Đang đăng xuất...', delete: 'Đang xoá khỏi máy tính...' }[a.command] || a.note)}</span></span>
+      <span>${a.status === 'active' ? cmd(a, 'logout', 'Đăng xuất') : cmd(a, 'login', 'Đăng nhập')} ${cmd(a, 'delete', 'Xoá')}</span></div>`).join('') || '<p class="empty">Chưa có tài khoản nào.</p>'}</div></section>
+      <section class="card"><h2>Thêm tài khoản</h2><form class="form" id="accform"><label class="f">Tên gợi nhớ<input name="name" maxlength="60" required placeholder="Ví dụ: Facebook Mai"></label><div class="foot"><button class="main" ${D.status.accounts.length >= 3 ? 'disabled' : ''}>Thêm và đăng nhập</button></div></form>
+      <p>Cửa sổ Facebook mở trên máy tính chạy phần mềm. Hãy đăng nhập tại đó trong 10 phút. Phần mềm không lưu mật khẩu.</p><p>${online()}</p></section></div>`,
+
+    cal: () => `<div class="page p-two"><section class="card"><h2>Lịch đăng</h2><div class="scroll">${D.schedules.map(l => `<div class="item"><input type="checkbox" data-sched="${esc(l.id)}" aria-label="Bật lịch ${esc(l.name)}" ${l.enabled ? 'checked' : ''}><span class="t"><b>${esc(l.time)} · ${esc(l.name)}</b><span class="hint">${esc(l.date ? 'Một lần, ngày ' + l.date.split('-').reverse().join('/') : l.days.split(',').length === 7 ? 'Hằng ngày' : l.days.split(',').map(d => DAYS[d]).join(', '))} · ${esc(l.owner)}</span></span><button class="link" data-do="delsched" data-id="${esc(l.id)}">Xoá</button></div>`).join('') || '<p class="empty">Chưa có lịch nào.</p>'}</div></section>
+      <section class="card"><h2>Thêm lịch</h2><form class="form" id="schedform"><div class="cols"><label class="f">Tên lịch<input name="name" maxlength="80" required value="Đăng buổi sáng"></label><label class="f">Giờ đăng<input type="time" name="time" required value="08:30"></label></div>
+      <div><b>Lặp lại vào</b><div class="days" style="margin-top:6px">${DAYS.slice(1).map((d, i) => `<label><input type="checkbox" name="days" value="${i + 1}" checked>${d}</label>`).join('')}</div></div>
+      <label class="f">Hoặc chạy một lần vào ngày <span class="hint">(bỏ chọn hết các thứ ở trên)</span><input type="date" name="date"></label><p>Đến giờ, phần mềm dùng tài khoản, tin mẫu và nhóm đang chọn ở mục Đăng bài.</p><div class="foot"><button class="main">Lưu lịch</button></div></form></section></div>`,
+
+    user: () => `<div class="page p-two"><section class="card"><h2>Người dùng (${D.users.length})</h2><div class="scroll">${D.users.map(u => `<div class="item"><span class="t"><b>${esc(u.email)}</b><span class="hint">${esc(u.name)} ${u.lastLogin ? '· Đăng nhập ' + esc(when(u.lastLogin)) : '· Chưa đăng nhập'}</span></span>${u.email === D.me ? tag(['Đang dùng', '']) : `<button class="link" data-do="deluser" data-id="${esc(u.email)}">Xoá</button>`}</div>`).join('')}</div></section>
+      <section class="card"><h2>Cấp quyền cho Gmail mới</h2><form class="form" id="userform"><label class="f">Email<input type="email" name="email" required></label><label class="f">Tên<input name="name" maxlength="80"></label><p>Mọi người dùng đều có quyền quản trị.</p><div class="foot"><button class="main">Thêm người dùng</button></div></form></section></div>`,
+
+    set: () => { const s = D.settings; return `<form class="page p-two" id="setform"><section class="card"><h2>Thông tin đăng bài</h2><div class="scroll form"><div class="cols"><label class="f">Tên liên hệ<input name="contactName" value="${esc(s.contactName)}"></label><label class="f">Số hotline<input name="hotline" type="tel" value="${esc(s.hotline)}"></label></div>
+      <label class="f">Khoảng cách giữa hai nhóm (giây, tối thiểu 30)<input name="delaySec" type="number" min="30" max="3600" required value="${esc(s.delaySec)}"></label><label class="f">Email nhận báo lỗi<input name="alertEmail" type="email" required value="${esc(s.alertEmail)}"></label></div></section>
+      <section class="card"><h2>AI viết nội dung</h2><div class="scroll form"><label class="f">Gemini API key<input name="apiKey" type="password" autocomplete="off" placeholder="${s.hasKey ? 'Đã lưu. Chỉ nhập khi muốn đổi' : 'Chưa có'}"></label><label class="f">Model<input name="model" value="${esc(s.model)}"></label>
+      <label class="f">Phong cách viết<textarea name="aiStyle" rows="3" placeholder="Ví dụ: ngắn gọn, thân thiện">${esc(s.aiStyle)}</textarea></label></div><div class="foot"><button class="main">Lưu cài đặt</button></div></section></form>`; },
+  };
+  const cmd = (a, c, t) => `<button data-do="cmd" data-cmd="${c}" data-id="${esc(a.id)}" ${a.command && !(a.command === 'login' && c === 'delete') ? 'disabled' : ''}>${t}</button>`;
+  const online = () => D.status.workerOnline ? 'Máy tính chạy phần mềm: đang kết nối.' : 'Máy tính chạy phần mềm: chưa kết nối. Hãy bật máy.';
+  const members = g => g.accounts === '*' ? 'Tất cả tài khoản' : g.accounts.split(',').map(i => D.status.accounts.find(a => a.id === i)?.name).filter(Boolean).join(', ') || 'Chưa gán tài khoản';
+
+  function live() {
+    const s = D.status, sum = s.done + s.failed, w = s.total ? Math.round(sum / s.total * 100) : 0;
+    const title = { idle: s.total ? 'Đã dừng' : 'Sẵn sàng', running: 'Đang đăng bài', paused: 'Đang tạm dừng' }[s.status];
+    const wait = Math.ceil((s.nextAt - Date.now()) / 1000);
+    const line = s.status === 'running' ? (s.current ? 'Đang đăng: ' + s.current : wait > 0 ? `Nhóm tiếp theo sau khoảng ${wait} giây` : 'Đang chuẩn bị nhóm tiếp theo') : s.total ? 'Lượt gần nhất: ' + when(s.startedAt) : 'Chọn tài khoản, tin mẫu và nhóm rồi bấm Bắt đầu.';
+    fill('#ctrl', `<div class="row"><div class="now"><h2>${title}</h2><p>${esc(line)}</p></div><div class="btns">${s.status === 'paused' ? '<button class="main" data-do="resume">Tiếp tục đăng</button>' : `<button class="main" data-do="start" ${s.status !== 'idle' ? 'disabled' : ''}>Bắt đầu đăng bài</button>`}
+      <button data-do="pause" ${s.status !== 'running' ? 'disabled' : ''}>Tạm dừng</button><button data-do="stop" ${s.status === 'idle' ? 'disabled' : ''}>Dừng lại</button></div></div>
+      <div class="bar" role="progressbar" aria-label="Tiến độ" aria-valuenow="${w}" aria-valuemin="0" aria-valuemax="100"><i style="width:${w}%"></i></div>
+      <p>${s.total ? `Đã đăng ${s.done}, thất bại ${s.failed}, còn ${s.left} / ${s.total} nhóm. ` : ''}${online()}</p>`);
+    fill('#recent', s.recent.map(row).join('') || '<p class="empty">Chưa có bài nào.</p>');
+  }
+  let repList = [];
+  async function report() {
+    const mine = range;
+    try {
+      const r = await api('report', { range });
+      if (page !== 'rep' || mine !== range) return;
+      repList = r.list;
+      const vn = d => d.split('-').reverse().join('/');
+      fill('#sum', `<span class="num"><b>${r.ok}</b>thành công${r.pending ? ` (${r.pending} chờ duyệt)` : ''}</span><span class="num"><b>${r.failed}</b>thất bại</span><span>${vn(r.from)}${r.from === r.to ? '' : ' - ' + vn(r.to)}</span>`);
+      const bars = l => { const max = Math.max(1, ...l.map(x => x.ok + x.failed)); return l.length ? '<div class="legend"><span><i></i>Thành công</span><span><i></i>Thất bại</span></div>' + l.map(x => `<div class="stat"><b>${esc(x.name)}</b><br>${x.ok} thành công, ${x.failed} thất bại<div class="bar"><i style="width:${x.ok / max * 100}%"></i><i style="width:${x.failed / max * 100}%"></i></div></div>`).join('') : '<p class="empty">Chưa có dữ liệu.</p>'; };
+      fill('#byacc', bars(r.byAccount)); fill('#bytpl', bars(r.byTemplate));
+      fill('#replist', r.list.map(row).join('') || '<p class="empty">Không có bài đăng trong thời gian này.</p>');
+    } catch (e) { fill('#sum', esc(e.message)); }
+  }
+  function render() {
+    if (!D) return;
+    const m = $('main'); if (!m) return;
+    m.innerHTML = VIEW[page](); m.scrollTop = 0;
+    $$('nav button').forEach(b => (b.dataset.page === page || (b.classList.contains('more') && !MAINS.includes(page))) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+    if (page === 'post') live();
+    if (page === 'rep') report();
+  }
+
+  /* ---- Hộp thoại ---- */
+  function box(title, body, buttons) {
+    modal.innerHTML = `<h2>${esc(title)}</h2>${body}<div class="foot">${buttons.map(([t, main], i) => `<button data-i="${i}" class="${main ? 'main' : ''}">${esc(t)}</button>`).join('')}</div>`;
+    modal.showModal();
+    return new Promise(ok => {
+      modal.onclick = e => { const b = e.target.closest('[data-i]'); if (b) { modal.close(); ok(+b.dataset.i); } const p = e.target.closest('[data-page]'); if (p) { modal.close(); go(p.dataset.page); } };
+      modal.onclose = () => ok(-1);
+    });
+  }
+  const ask = async (title, text, yes) => await box(title, `<p style="margin:12px 0">${esc(text)}</p>`, [['Quay lại'], [yes, true]]) === 1;
+  async function go(p) {
+    if (draft && !await ask('Chưa lưu tin mẫu', 'Nội dung vừa sửa sẽ mất nếu rời đi.', 'Bỏ thay đổi')) return false;
+    draft = null; page = p; render(); return true;
+  }
+
+  /* ---- Ảnh: thu nhỏ ngay trên trình duyệt trước khi tải lên ---- */
+  async function shrink(file, max, q) {
+    const b = await createImageBitmap(file), k = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement('canvas');
+    c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); b.close();
+    return c.toDataURL('image/jpeg', q);
+  }
+  async function upload(files) {
+    const t = D.templates.find(x => x.id === tplId), list = [...files].slice(0, 10 - t.images.length);
+    for (const [i, f] of list.entries()) {
+      toast(`Đang tải ảnh ${i + 1}/${list.length}...`);
+      let full, thumb;
+      try { full = await shrink(f, 1920, .88); thumb = await shrink(f, 200, .6); } catch { toast('Không đọc được ảnh ' + f.name); continue; }
+      try { t.images.push(await api('addImage', { templateId: t.id, name: f.name, data: full.split(',')[1], thumb })); } catch (e) { toast(e.message); break; }
+      if (page === 'tpl' && tplId === t.id) render();
+    }
+    if (files.length > list.length) toast('Mỗi tin tối đa 10 ảnh.');
+    else if (/^Đang tải/.test($('#toast').textContent)) toast('Đã tải ảnh.');
+  }
+
+  /* ---- Nút bấm ---- */
+  const DO = {
+    logout: async b => { if (await ask('Đăng xuất', 'Bài đang đăng vẫn tiếp tục chạy trên máy tính.', 'Đăng xuất')) { await act(b, () => api('logout')); signOut(); } },
+    more: () => box('Mục khác', `<div style="margin:12px 0">${Object.keys(PAGES).filter(k => !MAINS.includes(k)).map(k => `<button class="pick" data-page="${k}">${PAGES[k]}</button>`).join('')}</div>`, [['Đóng']]),
+    start: b => act(b, async () => { await flush(); await api('start'); D.status = await api('status'); live(); tick(); }, 'Đã bắt đầu. Có thể đóng trình duyệt.'),
+    pause: b => run(b, 'pause', 'Đã tạm dừng. Bài đang đăng dở sẽ hoàn tất.'),
+    resume: b => run(b, 'resume', 'Tiếp tục đăng bài.'),
+    stop: async b => { if (await ask('Dừng lượt đăng', 'Các nhóm chưa đăng sẽ bị bỏ qua.', 'Dừng lại')) run(b, 'stop', 'Đã dừng.'); },
+    all: () => pickAll(true), none: () => pickAll(false),
+    view: b => { const r = [...repList, ...D.status.recent].find(x => x.id === b.dataset.id); box(r.groupName, `<pre>${esc(r.content)}</pre>`, [['Đóng']]); },
+    pickimg: () => $('#files').click(),
+    delimg: async b => { if (await ask('Xoá ảnh', 'Ảnh sẽ bị xoá khỏi tin mẫu.', 'Xoá ảnh')) act(b, async () => { await api('deleteImage', { id: b.dataset.id }); const t = D.templates.find(x => x.id === tplId); t.images = t.images.filter(i => i.id !== b.dataset.id); render(); }); },
+    deltpl: async b => { if (await ask('Xoá tin mẫu', 'Nội dung và ảnh của tin sẽ bị xoá.', 'Xoá tin')) act(b, async () => { await api('deleteTemplate', { id: tplId }); draft = null; tplId = null; await reload(); }, 'Đã xoá tin.'); },
+    preview: b => draft ? toast('Hãy lưu tin trước khi thử.') : act(b, async () => { toast('AI đang viết...'); const r = await api('preview', { id: tplId }); toast(''); box(r.ai ? 'Bản AI viết lại' : 'Nội dung mẫu', `${r.error ? `<p>${esc(r.error)}</p>` : ''}<pre>${esc(r.content)}</pre>`, [['Đóng']]); }),
+    delgroups: async b => { const ids = $$('.mark:checked').map(x => x.value); if (!ids.length) return toast('Hãy đánh dấu nhóm cần xoá.'); if (await ask('Xoá nhóm', `Xoá ${ids.length} nhóm khỏi danh sách.`, 'Xoá nhóm')) act(b, async () => { await api('deleteGroups', { ids }); await reload(); }, 'Đã xoá nhóm.'); },
+    cmd: async b => {
+      const { cmd: c, id } = b.dataset;
+      if ((c === 'logout' || c === 'delete') && !await ask(c === 'logout' ? 'Đăng xuất Facebook' : 'Xoá tài khoản', 'Phiên đăng nhập Facebook trên máy tính sẽ bị xoá.', c === 'logout' ? 'Đăng xuất' : 'Xoá')) return;
+      act(b, async () => { await api('accountCommand', { id, command: c }); D.status = await api('status'); render(); }, c === 'login' ? 'Hãy đăng nhập trong cửa sổ vừa mở trên máy tính.' : 'Đã gửi lệnh tới máy tính.');
+    },
+    delsched: async b => { if (await ask('Xoá lịch', 'Lịch này sẽ không chạy nữa.', 'Xoá lịch')) act(b, async () => { await api('deleteSchedule', { id: b.dataset.id }); await reload(); }); },
+    deluser: async b => { if (await ask('Xoá người dùng', b.dataset.id + ' sẽ bị đăng xuất ngay.', 'Xoá')) act(b, async () => { await api('removeUser', { email: b.dataset.id }); await reload(); }); },
+  };
+  const run = (b, a, msg) => act(b, async () => { await api(a); D.status = await api('status'); if (page === 'post') live(); }, msg);
+  function pickAll(on) { D.groups.filter(match).forEach(g => { g.selected = on; }); fill('#groups', pickList('Nhom', match)); fill('#gc', count()); markDirty('Nhom'); }
+
+  const FORM = {
+    tplform: f => ({ action: 'saveTemplate', data: { id: tplId === 'new' ? '' : tplId, name: f.get('name'), content: f.get('content') }, done: 'Đã lưu tin.', after: r => { tplId = r.id; draft = null; } }),
+    groupform: f => ({ action: 'addGroups', data: Object.fromEntries(f), done: r => `Đã thêm ${r.added} nhóm mới.` }),
+    accform: f => ({ action: 'addAccount', data: Object.fromEntries(f), done: 'Hãy đăng nhập trong cửa sổ vừa mở trên máy tính.' }),
+    schedform: f => ({ action: 'addSchedule', data: { name: f.get('name'), time: f.get('time'), date: f.get('date'), days: f.getAll('days') }, done: 'Đã lưu lịch.' }),
+    userform: f => ({ action: 'addUser', data: Object.fromEntries(f), done: 'Đã thêm người dùng.' }),
+    setform: f => ({ action: 'saveSettings', data: { settings: Object.fromEntries(f) }, done: 'Đã lưu cài đặt.' }),
+  };
+  document.addEventListener('submit', e => {
+    const f = FORM[e.target.id]; if (!f) return;
+    e.preventDefault();
+    const q = f(new FormData(e.target));
+    act($('button.main', e.target), async () => { const r = await api(q.action, q.data); q.after?.(r); await reload(); toast(typeof q.done === 'function' ? q.done(r) : q.done); });
+  });
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b || b.disabled || modal.contains(b)) return;
+    if (b.dataset.do) return DO[b.dataset.do](b);
+    if (b.dataset.page) return go(b.dataset.page);
+    if (b.dataset.tpl) { const id = b.dataset.tpl, old = tplId; tplId = id; if (!await go('tpl')) tplId = old; }
+  });
+  document.addEventListener('input', e => {
+    if (e.target.id === 'find') { filter = e.target.value; fill('#groups', pickList('Nhom', match)); }
+    const f = e.target.closest('#tplform'); if (f && e.target.name) draft = { name: f.elements.name.value, content: f.elements.content.value };
+  });
+  document.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.tab) { LIST[t.dataset.tab]().find(x => x.id === t.value).selected = t.checked; markDirty(t.dataset.tab); fill('#gc', count()); }
+    if (t.dataset.sched) act(null, () => api('toggleSchedule', { id: t.dataset.sched, enabled: t.checked }), t.checked ? 'Đã bật lịch.' : 'Đã tắt lịch.').then(() => reload().catch(() => {}));
+    if (t.id === 'range') { range = t.value; report(); }
+    if (t.id === 'files') upload(t.files);
+  });
+  window.addEventListener('beforeunload', e => { if (draft || dirty.size) e.preventDefault(); });
+
+  if (token && CFG.API_URL) open(); else login();
+})();

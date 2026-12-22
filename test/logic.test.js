@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { backend } from './gia-lap.js';
+
+const eq = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
+function ready({ groups = 4, accounts = 2, templates = 2 } = {}) {
+  const be = backend();
+  const login = be.call({ action: 'login', idToken: 'chu@example.com' }), token = login.data.token;
+  const u = (action, d = {}) => be.call({ ...d, action, token }), w = (action, d = {}) => be.call({ ...d, action, secret: be.props.KET_NOI });
+  const must = r => { assert.ok(r.ok, r.error); return r.data; };
+  for (let i = 0; i < accounts; i++) must(u('addAccount', { name: 'FB' + i }));
+  must(w('poll')).commands.forEach(c => must(w('commandDone', { id: c.id, command: c.command, status: 'active', uid: '1' })));
+  for (let i = 0; i < templates; i++) must(u('saveTemplate', { name: 'Tin ' + i, content: `Bán căn ${70 + i}m2 giá 3,5 tỷ` }));
+  must(u('addGroups', { text: Array.from({ length: groups }, (_, i) => `Nhóm ${i} https://www.facebook.com/groups/g${i}/`).join('\n') }));
+  must(w('syncGemini', { apiKey: 'k' }));
+  const step = (status = 'success', extra = {}) => { be.props.STATE = JSON.stringify({ ...JSON.parse(be.props.STATE), nextAt: 0 }); const c = must(w('claim')); if (!c?.job) return null; must(w('result', { id: c.job.id, status, ...extra })); return c.job; };
+  return { be, u, w, must, step };
+}
+
+test('khoảng thời gian báo cáo', () => {
+  const { get } = backend(), r = (k, d) => get(`range_('${k}','${d}')`);
+  eq(r('today', '2026-12-22'), ['2026-12-22', '2026-12-22']);
+  eq(r('yesterday', '2027-01-01'), ['2026-12-31', '2026-12-31']);
+  eq(r('week', '2026-12-27'), ['2026-12-21', '2026-12-27']); // chủ nhật thuộc tuần bắt đầu thứ hai
+  eq(r('lastWeek', '2026-12-22'), ['2026-12-14', '2026-12-20']);
+  eq(r('lastMonth', '2027-01-15'), ['2026-12-01', '2026-12-31']);
+  eq(r('3months', '2026-05-31'), ['2026-02-28', '2026-05-31']);
+  eq(r('3months', '2026-12-22'), ['2026-09-22', '2026-12-22']);
+  eq(r('lastYear', '2026-12-22'), ['2025-01-01', '2025-12-31']);
+});
+
+test('chỉ email được cấp quyền mới vào được, xoá quyền là mất phiên', () => {
+  const { be, u, must } = ready();
+  assert.match(be.call({ action: 'login', idToken: 'la@example.com' }).error, /chưa được cấp quyền/);
+  assert.equal(be.call({ action: 'login', idToken: 'chu@example.com|app-khac' }).ok, false);
+  assert.equal(be.call({ action: 'bootstrap', token: 'x' }).auth, true);
+  assert.equal(be.call({ action: 'poll', secret: 'sai' }).ok, false);
+  assert.equal(be.call({ action: 'constructor', token: 'x' }).ok, false);
+  must(u('addUser', { email: 'B@example.com' }));
+  const t2 = be.call({ action: 'login', idToken: 'b@example.com' }).data.token;
+  assert.ok(be.call({ action: 'status', token: t2 }).ok);
+  must(u('removeUser', { email: 'b@example.com' }));
+  assert.equal(be.call({ action: 'status', token: t2 }).auth, true);
+  assert.match(u('removeUser', { email: 'chu@example.com' }).error, /chính mình/);
+});
+
+test('xoay vòng tài khoản và tin mẫu, lượt sau đổi tin trong cùng nhóm', () => {
+  const { u, must, step, be } = ready();
+  const runOnce = () => { must(u('start')); const j = []; for (let x; (x = step());) j.push(x); return j; };
+  const a = runOnce();
+  assert.equal(new Set(a.map(j => j.groupId)).size, 4);
+  a.slice(1).forEach((j, i) => assert.notEqual(j.accountId, a[i].accountId));
+  assert.equal(new Set(a.map(j => j.content)).size, 4);
+  assert.equal(JSON.parse(be.props.STATE).status, 'idle');
+  const first = Object.fromEntries(be.rows('BaiDang').map(r => [r.groupId, r.templateId]));
+  runOnce();
+  be.rows('BaiDang').slice(4).forEach(r => assert.notEqual(r.templateId, first[r.groupId]));
+});
+
+test('giãn cách tối thiểu 30 giây do máy chủ giữ', () => {
+  const { u, w, must } = ready();
+  must(u('start')); const j = must(w('claim')).job; must(w('result', { id: j.id, status: 'success' }));
+  const c = must(w('claim')); assert.ok(c.wait > 29000 && c.wait <= 30000, JSON.stringify(c));
+  assert.match(u('saveSettings', { settings: { delaySec: 5, alertEmail: 'a@b.co' } }).error, /30/);
+});
+
+test('tạm dừng, tiếp tục, dừng', () => {
+  const { u, w, must, step } = ready();
+  must(u('start')); assert.equal(u('start').ok, false); step();
+  must(u('pause')); assert.equal(must(w('claim')), null);
+  must(u('resume')); assert.ok(step());
+  must(u('stop')); assert.equal(must(w('claim')), null);
+  const s = must(u('status')); assert.equal(s.status, 'idle'); assert.equal(s.done, 2); assert.equal(s.left, 0);
+  must(u('start'));
+});
+
+test('tài khoản bị chặn thì dừng dùng, nhóm còn lại chuyển sang tài khoản khác, email đúng người', () => {
+  const { be, u, must, step } = ready();
+  must(u('saveSettings', { settings: { delaySec: 30, alertEmail: 'quantri@example.com' } }));
+  must(u('start'));
+  const bad = step('failed', { error: 'bị chặn', accountStatus: 'blocked' });
+  for (let j; (j = step());) assert.notEqual(j.accountId, bad.accountId);
+  assert.equal(be.rows('TaiKhoanFB').find(a => a.id === bad.accountId).status, 'blocked');
+  be.get('dinhKy()');
+  assert.deepEqual(be.mails.map(m => m.to).sort(), ['chu@example.com', 'quantri@example.com']);
+  be.get('dinhKy()'); assert.equal(be.mails.length, 2);
+  const r = must(u('report', { range: 'today' })); assert.equal(r.ok, 3); assert.equal(r.failed, 1);
+});
+
+test('máy trạm chết giữa chừng: không đăng lại bài đó', () => {
+  const { u, w, must } = ready();
+  must(u('start')); const a = must(w('claim')).job, b = must(w('claim')).job;
+  assert.notEqual(a.groupId, b.groupId);
+  assert.equal(must(u('status')).failed, 1);
+});
+
+test('AI giữ số liệu; sai hoặc lỗi thì dùng tin gốc', () => {
+  const { be, u, must } = ready();
+  const id = be.rows('TinMau')[0].id, pv = () => must(u('preview', { id }));
+  must(u('saveSettings', { settings: { delaySec: 30, alertEmail: 'a@b.co', hotline: '0912 345 678', contactName: 'Mai' } }));
+  let r = pv(); assert.ok(r.ai); assert.match(r.content, /0912 345 678/);
+  be.sim.gemini = 'sai'; r = pv(); assert.equal(r.ai, false); assert.match(r.content, /70m2 giá 3,5 tỷ/);
+  be.sim.gemini = 'down'; r = pv(); assert.equal(r.ai, false); assert.match(r.error, /quá tải/);
+  const same = (a, b) => be.get(`sameFacts_(${JSON.stringify(a)},${JSON.stringify(b)})`);
+  assert.ok(same('giá 3.5 tỷ, gọi 0912345678', 'Gọi 0912.345.678, giá 3,5 tỷ'));
+  assert.ok(!same('giá 3.5 tỷ', 'giá 3 tỷ')); assert.ok(!same('giá 5 tỷ', 'giá 5 tỷ, diện tích 80m2'));
+});
+
+test('lịch đăng: đúng giờ, một lần mỗi ngày, lỡ giờ thì báo', () => {
+  const { be, u, w, must } = ready();
+  const at = s => { be.sim.clock = Date.parse(s + '+07:00'); };
+  at('2026-12-22T08:00:00');
+  must(u('addSchedule', { name: 'Sáng', time: '08:30', days: [2] }));
+  must(w('poll')); assert.equal(must(u('status')).status, 'idle');
+  at('2026-12-22T08:31:00'); assert.equal(must(w('poll')).status, 'running');
+  must(u('stop')); at('2026-12-22T08:40:00'); assert.equal(must(w('poll')).status, 'idle');
+  at('2026-12-29T10:00:00'); must(w('poll')); assert.equal(must(u('status')).status, 'idle');
+  assert.match(be.rows('Loi').at(-1).message, /bị lỡ/);
+  must(u('addSchedule', { name: 'Một lần', time: '11:00', date: '2026-12-29', days: [] }));
+  at('2026-12-29T11:00:00'); assert.equal(must(w('poll')).status, 'running');
+  assert.equal(be.rows('Lich').at(-1).enabled, 'false');
+});
+
+test('máy trạm mất kết nối khi đang đăng: báo email một lần', () => {
+  const { be, u, must } = ready();
+  must(u('start')); be.sim.clock = Date.now() + 11 * 60000;
+  be.get('dinhKy()'); be.get('dinhKy()');
+  assert.equal(be.mails.filter(m => /mất kết nối/.test(m.body)).length, 1);
+});
+
+test('giới hạn 3 tài khoản, 3 tin mẫu', () => {
+  const { u, must } = ready();
+  must(u('addAccount', { name: 'c' })); assert.match(u('addAccount', { name: 'd' }).error, /Tối đa 3/);
+  must(u('saveTemplate', { name: 'c', content: 'c' })); assert.match(u('saveTemplate', { name: 'd', content: 'd' }).error, /Tối đa 3/);
+});
+
+test('cài đặt chạy lại không mất dữ liệu', () => {
+  const { be } = ready(); const n = be.rows('Nhom').length, k = be.props.KET_NOI;
+  be.get('caiDatLanDau()'); assert.equal(be.rows('Nhom').length, n); assert.equal(be.props.KET_NOI, k);
+});

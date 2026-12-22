@@ -1,0 +1,626 @@
+/**
+ * MAI HOME AUTO - Bộ não (Google Apps Script gắn với Google Sheet dữ liệu).
+ * Lần đầu: chạy hàm caiDatLanDau(), sau đó Triển khai > Ứng dụng web (Thực thi: Tôi, Truy cập: Bất kỳ ai).
+ */
+const CLIENT_ID = '1045186964567-ld7t6k9vhq4qe8tmbr51baq4uodn5tl2.apps.googleusercontent.com';
+const TZ = 'Asia/Ho_Chi_Minh';
+const MAX_ACCOUNTS = 3, MAX_TEMPLATES = 3, MAX_IMAGES = 10, MIN_DELAY = 30;
+const SESSION_DAYS = 365, GRACE_MIN = 60, OFFLINE_MS = 90 * 1000;
+const DEFAULT_MODEL = 'gemini-flash-latest';
+
+// Thứ tự cột là cố định; tên hiển thị trên Sheet là phần tử thứ hai.
+const TABS = {
+  Users: [['email', 'Email'], ['name', 'Tên'], ['addedBy', 'Người thêm'], ['addedAt', 'Ngày thêm'], ['lastLogin', 'Đăng nhập gần nhất']],
+  TaiKhoanFB: [['id', 'Mã'], ['name', 'Tên gợi nhớ'], ['uid', 'Facebook UID'], ['status', 'Trạng thái'], ['selected', 'Dùng để đăng'], ['command', 'Lệnh chờ máy trạm'], ['note', 'Ghi chú'], ['addedBy', 'Người thêm'], ['addedAt', 'Ngày thêm']],
+  Nhom: [['id', 'Mã nhóm'], ['name', 'Tên nhóm'], ['url', 'Link'], ['accounts', 'Tài khoản là thành viên'], ['selected', 'Chọn đăng'], ['addedAt', 'Ngày thêm']],
+  TinMau: [['id', 'Mã'], ['name', 'Tên tin'], ['content', 'Nội dung'], ['selected', 'Dùng để đăng'], ['updatedBy', 'Người sửa'], ['updatedAt', 'Ngày sửa']],
+  Anh: [['id', 'Mã'], ['templateId', 'Mã tin mẫu'], ['fileId', 'Mã file Drive'], ['name', 'Tên ảnh'], ['thumb', 'Ảnh thu nhỏ'], ['addedAt', 'Ngày thêm']],
+  Lich: [['id', 'Mã'], ['name', 'Tên lịch'], ['time', 'Giờ'], ['days', 'Thứ (1=T2..7=CN)'], ['date', 'Ngày (nếu chạy 1 lần)'], ['enabled', 'Bật'], ['owner', 'Người đặt'], ['lastFired', 'Chạy gần nhất']],
+  BaiDang: [['id', 'Mã bài'], ['runId', 'Mã lượt'], ['time', 'Thời gian'], ['status', 'Trạng thái'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung bài'], ['ai', 'AI viết lại'], ['error', 'Lỗi'], ['owner', 'Người đăng']],
+  Loi: [['time', 'Thời gian'], ['kind', 'Loại'], ['owner', 'Người đăng'], ['message', 'Nội dung lỗi'], ['notified', 'Đã gửi email']],
+  CaiDat: [['key', 'Mục'], ['value', 'Giá trị']],
+  PhienDangNhap: [['hash', 'Mã băm phiên'], ['email', 'Email'], ['createdAt', 'Tạo lúc'], ['lastSeen', 'Dùng gần nhất']],
+};
+
+/* ---------- Tiện ích ---------- */
+const props_ = () => PropertiesService.getScriptProperties();
+const now_ = () => Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
+const id_ = p => p + Utilities.getUuid().replace(/-/g, '').slice(0, 10);
+const yes_ = v => v === true || String(v).toLowerCase() === 'true';
+const fail_ = msg => { const e = new Error(msg); e.user = true; throw e; };
+const mail_ = v => String(v || '').trim().toLowerCase();
+const isMail_ = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+
+function locked_(fn) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) fail_('Hệ thống đang bận, vui lòng thử lại sau vài giây.');
+  try { const r = fn(); SpreadsheetApp.flush(); return r; } finally { lock.releaseLock(); }
+}
+
+/* ---------- Google Sheet ---------- */
+function book_() {
+  const id = props_().getProperty('SHEET_ID');
+  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+}
+function sheet_(name) {
+  const s = book_().getSheetByName(name);
+  if (!s) throw new Error('Thiếu trang tính ' + name + '. Hãy chạy lại hàm caiDatLanDau.');
+  return s;
+}
+function rows_(name, tail) {
+  const s = sheet_(name), last = s.getLastRow(), cols = TABS[name];
+  if (last < 2) return [];
+  const from = tail ? Math.max(2, last - tail + 1) : 2;
+  return s.getRange(from, 1, last - from + 1, cols.length).getValues().map((v, i) => {
+    const o = { _row: from + i };
+    cols.forEach((c, j) => { o[c[0]] = v[j] instanceof Date ? Utilities.formatDate(v[j], TZ, 'yyyy-MM-dd HH:mm:ss') : v[j]; });
+    return o;
+  }).filter(o => o[cols[0][0]] !== '');
+}
+function line_(name, o) {
+  return TABS[name].map(c => {
+    const v = o[c[0]] === undefined || o[c[0]] === null ? '' : String(o[c[0]]);
+    return v.charAt(0) === '=' ? "'" + v : v; // không để nội dung biến thành công thức
+  });
+}
+function add_(name, list) {
+  if (!list.length) return;
+  const s = sheet_(name), from = s.getLastRow() + 1, need = from + list.length - 1 - s.getMaxRows();
+  if (need > 0) s.insertRowsAfter(s.getMaxRows(), need + 200);
+  s.getRange(from, 1, list.length, TABS[name].length).setNumberFormat('@').setValues(list.map(o => line_(name, o)));
+}
+function save_(name, o, patch) {
+  Object.assign(o, patch);
+  sheet_(name).getRange(o._row, 1, 1, TABS[name].length).setValues([line_(name, o)]);
+}
+function drop_(name, test) {
+  const s = sheet_(name);
+  rows_(name).filter(test).reverse().forEach(o => s.deleteRow(o._row));
+}
+function one_(name, id, label) {
+  return rows_(name).find(o => o.id === id) || fail_('Không tìm thấy ' + label + '. Hãy tải lại trang.');
+}
+function settings_() {
+  const s = { contactName: '', hotline: '', delaySec: String(MIN_DELAY), alertEmail: '', aiStyle: '' };
+  rows_('CaiDat').forEach(r => { if (r.key in s && r.value !== '') s[r.key] = String(r.value); });
+  s.delaySec = Math.max(MIN_DELAY, Number(s.delaySec) || MIN_DELAY);
+  return s;
+}
+function state_() { return JSON.parse(props_().getProperty('STATE') || '{"status":"idle"}'); }
+function setState_(s) { props_().setProperty('STATE', JSON.stringify(s)); return s; }
+function logError_(kind, owner, message) {
+  add_('Loi', [{ time: now_(), kind: kind, owner: owner || '', message: String(message).slice(0, 1000), notified: 'false' }]);
+}
+
+/* ---------- Cổng API ---------- */
+function doGet() { return out_({ ok: true, app: 'Mai Home Auto' }); }
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+function doPost(e) {
+  let action = '';
+  try {
+    const q = JSON.parse(e.postData.contents);
+    action = String(q.action || '');
+    if (action === 'login') return out_({ ok: true, data: login_(q) });
+    if (Object.prototype.hasOwnProperty.call(WORKER, action)) {
+      const secret = props_().getProperty('KET_NOI');
+      if (!secret || q.secret !== secret) fail_('Mã kết nối không đúng.');
+      return out_({ ok: true, data: WORKER[action](q) });
+    }
+    if (!Object.prototype.hasOwnProperty.call(USER, action)) fail_('Thao tác không hợp lệ.');
+    const me = auth_(q.token);
+    if (!me) return out_({ ok: false, auth: true, error: 'Phiên đăng nhập không còn hiệu lực.' });
+    return out_({ ok: true, data: USER[action](q, me) });
+  } catch (err) {
+    if (!err.user) { try { locked_(() => logError_('tech', '', 'Máy chủ (' + action + '): ' + (err.stack || err))); } catch (x) { console.error(x); } }
+    return out_({ ok: false, error: err.user ? err.message : 'Lỗi kỹ thuật, hệ thống đã ghi nhận: ' + err.message });
+  }
+}
+
+/* ---------- Đăng nhập ---------- */
+function hash_(t) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(t)).map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+}
+function login_(q) {
+  const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(q.idToken || ''), { muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) fail_('Google không xác nhận được phiên đăng nhập. Hãy thử lại.');
+  const t = JSON.parse(r.getContentText());
+  if (t.aud !== CLIENT_ID || ['accounts.google.com', 'https://accounts.google.com'].indexOf(t.iss) < 0 || !yes_(t.email_verified) || Number(t.exp) * 1000 < Date.now()) fail_('Thông tin đăng nhập Google không hợp lệ.');
+  const email = mail_(t.email);
+  return locked_(() => {
+    const u = rows_('Users').find(x => mail_(x.email) === email);
+    if (!u) fail_('Email ' + email + ' chưa được cấp quyền sử dụng phần mềm.');
+    save_('Users', u, { name: u.name || t.name || '', lastLogin: now_() });
+    const token = Utilities.getUuid() + Utilities.getUuid();
+    add_('PhienDangNhap', [{ hash: hash_(token), email: email, createdAt: now_(), lastSeen: now_() }]);
+    return { token: token };
+  });
+}
+function auth_(token) {
+  if (!token) return null;
+  const h = hash_(token), s = rows_('PhienDangNhap').find(x => x.hash === h);
+  if (!s) return null;
+  const today = now_().slice(0, 10);
+  if (dayDiff_(String(s.lastSeen).slice(0, 10), today) > SESSION_DAYS) return null;
+  const u = rows_('Users').find(x => mail_(x.email) === mail_(s.email));
+  if (!u) return null;
+  if (String(s.lastSeen).slice(0, 10) !== today) locked_(() => {
+    const again = rows_('PhienDangNhap').find(x => x.hash === h);
+    if (again) save_('PhienDangNhap', again, { lastSeen: now_() });
+  });
+  return mail_(u.email);
+}
+
+/* ---------- Thao tác của người dùng ---------- */
+const pub_ = o => { const c = Object.assign({}, o); delete c._row; return c; };
+const bool_ = keys => o => { const c = pub_(o); keys.forEach(k => { c[k] = yes_(c[k]); }); return c; };
+
+function status_() {
+  const st = state_(), list = rows_('BaiDang', (st.total || 0) + 50), run = list.filter(r => r.runId === st.runId && st.runId);
+  const n = k => run.filter(r => k.indexOf(r.status) >= 0).length;
+  const hb = Number(props_().getProperty('HB') || 0);
+  return {
+    status: st.status, startedAt: st.startedAt || '', owner: st.owner || '', nextAt: st.nextAt || 0,
+    total: run.length, done: n(['success', 'pending']), failed: n(['failed']), left: n(['queued', 'posting']),
+    workerOnline: Date.now() - hb < OFFLINE_MS, workerSeen: hb,
+    current: run.filter(r => r.status === 'posting').map(r => r.groupName + ' (' + r.accountName + ')')[0] || '',
+    recent: list.filter(r => ['success', 'pending', 'failed'].indexOf(r.status) >= 0).slice(-30).reverse().map(brief_),
+    accounts: rows_('TaiKhoanFB').map(bool_(['selected'])),
+  };
+}
+const brief_ = r => ({ id: r.id, time: r.time, status: r.status, groupName: r.groupName, groupUrl: r.groupUrl, accountName: r.accountName, templateName: r.templateName, content: r.content, error: r.error, ai: yes_(r.ai) });
+
+const USER = {
+  bootstrap: (q, me) => {
+    const images = rows_('Anh'), p = props_();
+    return {
+      me: me, status: status_(), sheetUrl: book_().getUrl(),
+      templates: rows_('TinMau').map(bool_(['selected'])).map(t => Object.assign(t, { images: images.filter(i => i.templateId === t.id).map(i => ({ id: i.id, name: i.name, thumb: i.thumb })) })),
+      groups: rows_('Nhom').map(bool_(['selected'])),
+      schedules: rows_('Lich').map(bool_(['enabled'])),
+      users: rows_('Users').map(pub_),
+      settings: Object.assign(settings_(), { hasKey: !!p.getProperty('GEMINI_API_KEY'), model: p.getProperty('GEMINI_MODEL') || DEFAULT_MODEL }),
+    };
+  },
+  status: () => status_(),
+  logout: q => locked_(() => { const h = hash_(q.token); drop_('PhienDangNhap', s => s.hash === h); }),
+
+  // Chạy / tạm dừng / dừng
+  start: (q, me) => locked_(() => start_(me)),
+  pause: () => locked_(() => { const s = state_(); if (s.status !== 'running') fail_('Không có lượt đăng nào đang chạy.'); setState_(Object.assign(s, { status: 'paused' })); }),
+  resume: () => locked_(() => { const s = state_(); if (s.status !== 'paused') fail_('Lượt đăng không ở trạng thái tạm dừng.'); setState_(Object.assign(s, { status: 'running' })); }),
+  stop: () => locked_(() => {
+    const s = state_();
+    if (s.status === 'idle') return;
+    setState_(Object.assign(s, { status: 'idle' }));
+    rows_('BaiDang', (s.total || 0) + 50).filter(r => r.runId === s.runId && r.status === 'queued').forEach(r => save_('BaiDang', r, { status: 'cancelled' }));
+  }),
+
+  // Tin mẫu
+  saveTemplate: (q, me) => locked_(() => {
+    const name = String(q.name || '').trim(), content = String(q.content || '').trim();
+    if (!name || !content) fail_('Hãy nhập tên tin và nội dung.');
+    if (content.length > 8000) fail_('Nội dung dài quá 8.000 ký tự.');
+    const patch = { name: name.slice(0, 100), content: content, updatedBy: me, updatedAt: now_() };
+    if (q.id) { save_('TinMau', one_('TinMau', q.id, 'tin mẫu'), patch); return { id: q.id }; }
+    if (rows_('TinMau').length >= MAX_TEMPLATES) fail_('Tối đa ' + MAX_TEMPLATES + ' tin mẫu.');
+    const id = id_('tm_');
+    add_('TinMau', [Object.assign({ id: id, selected: 'true' }, patch)]);
+    return { id: id };
+  }),
+  deleteTemplate: q => locked_(() => {
+    rows_('Anh').filter(i => i.templateId === q.id).forEach(trash_);
+    drop_('Anh', i => i.templateId === q.id);
+    drop_('TinMau', t => t.id === q.id);
+  }),
+  addImage: q => locked_(() => {
+    one_('TinMau', q.templateId, 'tin mẫu');
+    if (rows_('Anh').filter(i => i.templateId === q.templateId).length >= MAX_IMAGES) fail_('Mỗi tin tối đa ' + MAX_IMAGES + ' ảnh.');
+    if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(q.thumb || '') || q.thumb.length > 45000) fail_('Ảnh thu nhỏ không hợp lệ.');
+    const name = String(q.name || 'anh').replace(/[^\p{L}\p{N}_. -]/gu, '').replace(/\.\w+$/, '').slice(0, 80) + '.jpg';
+    const file = folder_().createFile(Utilities.newBlob(Utilities.base64Decode(q.data), 'image/jpeg', name));
+    const img = { id: id_('a_'), templateId: q.templateId, fileId: file.getId(), name: name, thumb: q.thumb, addedAt: now_() };
+    add_('Anh', [img]);
+    return { id: img.id, name: name, thumb: img.thumb };
+  }),
+  deleteImage: q => locked_(() => { trash_(one_('Anh', q.id, 'ảnh')); drop_('Anh', i => i.id === q.id); }),
+  preview: q => {
+    const t = one_('TinMau', q.id, 'tin mẫu'), r = write_(t, [], settings_());
+    return { content: r.text, ai: r.ai, error: r.error || '' };
+  },
+
+  // Chọn / bỏ chọn hàng loạt cho tài khoản, nhóm, tin mẫu
+  select: q => locked_(() => {
+    if (['TaiKhoanFB', 'Nhom', 'TinMau'].indexOf(q.tab) < 0) fail_('Danh sách không hợp lệ.');
+    const on = {}; (q.on || []).forEach(i => { on[i] = 1; });
+    rows_(q.tab).forEach(r => { if (yes_(r.selected) !== !!on[r.id]) save_(q.tab, r, { selected: String(!!on[r.id]) }); });
+  }),
+
+  // Tài khoản Facebook
+  addAccount: (q, me) => locked_(() => {
+    const name = String(q.name || '').trim().slice(0, 60);
+    if (!name) fail_('Hãy nhập tên gợi nhớ cho tài khoản.');
+    if (rows_('TaiKhoanFB').length >= MAX_ACCOUNTS) fail_('Tối đa ' + MAX_ACCOUNTS + ' tài khoản Facebook.');
+    add_('TaiKhoanFB', [{ id: id_('fb_'), name: name, status: 'logging_in', selected: 'true', command: 'login', addedBy: me, addedAt: now_() }]);
+  }),
+  accountCommand: q => locked_(() => {
+    const a = one_('TaiKhoanFB', q.id, 'tài khoản');
+    if (['login', 'logout', 'scan', 'delete'].indexOf(q.command) < 0) fail_('Lệnh không hợp lệ.');
+    if (q.command === 'scan' && a.status !== 'active') fail_('Tài khoản chưa đăng nhập Facebook.');
+    save_('TaiKhoanFB', a, Object.assign({ command: q.command, note: '' }, q.command === 'login' ? { status: 'logging_in' } : q.command === 'scan' ? {} : { status: 'logged_out' }));
+  }),
+
+  // Nhóm
+  addGroups: q => locked_(() => {
+    const found = {};
+    String(q.text || '').split(/[\n,;]+/).forEach(line => {
+      const m = line.match(/facebook\.com\/groups\/([\w.-]+)/i);
+      if (m) found[m[1]] = { id: m[1], name: line.replace(/https?:\/\/\S+|(www\.|m\.)?facebook\.com\S*/gi, '').replace(/[|\t-]+\s*$|^\s*[|-]+/g, '').trim() || m[1] };
+    });
+    const list = Object.keys(found).map(k => found[k]);
+    if (!list.length) fail_('Không thấy link nhóm hợp lệ (dạng facebook.com/groups/...).');
+    const acc = q.accountId ? one_('TaiKhoanFB', q.accountId, 'tài khoản').id : '*';
+    return { added: mergeGroups_(list, acc, true) };
+  }),
+  deleteGroups: q => locked_(() => { const ids = q.ids || []; drop_('Nhom', g => ids.indexOf(g.id) >= 0); }),
+
+  // Lịch
+  addSchedule: (q, me) => locked_(() => {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(q.time || '')) fail_('Giờ đăng không hợp lệ.');
+    const days = (q.days || []).map(Number).filter(d => d >= 1 && d <= 7), date = q.date || '', n = now_();
+    if (!days.length && !/^\d{4}-\d\d-\d\d$/.test(date)) fail_('Hãy chọn thứ lặp lại hoặc một ngày cụ thể.');
+    if (!days.length && date + ' ' + q.time <= n.slice(0, 16)) fail_('Thời điểm đã qua, hãy chọn giờ khác.');
+    add_('Lich', [{ id: id_('l_'), name: String(q.name || 'Lịch đăng').slice(0, 80), time: q.time, days: days.join(','), date: days.length ? '' : date, enabled: 'true', owner: me, lastFired: q.time <= n.slice(11, 16) && days.length ? n.slice(0, 10) : '' }]);
+  }),
+  toggleSchedule: (q, me) => locked_(() => {
+    const l = one_('Lich', q.id, 'lịch'), n = now_(), on = !!q.enabled;
+    if (on && l.date && l.date + ' ' + l.time <= n.slice(0, 16)) fail_('Lịch một lần này đã qua. Hãy tạo lịch mới.');
+    save_('Lich', l, { enabled: String(on), owner: on ? me : l.owner, lastFired: on && !l.date && l.time <= n.slice(11, 16) ? n.slice(0, 10) : l.lastFired });
+  }),
+  deleteSchedule: q => locked_(() => drop_('Lich', l => l.id === q.id)),
+
+  // Người dùng
+  addUser: (q, me) => locked_(() => {
+    const email = mail_(q.email);
+    if (!isMail_(email)) fail_('Email không hợp lệ.');
+    if (rows_('Users').some(u => mail_(u.email) === email)) fail_('Email này đã có trong danh sách.');
+    add_('Users', [{ email: email, name: String(q.name || '').slice(0, 80), addedBy: me, addedAt: now_() }]);
+  }),
+  removeUser: (q, me) => locked_(() => {
+    const email = mail_(q.email);
+    if (email === me) fail_('Không thể tự xoá chính mình.');
+    drop_('Users', u => mail_(u.email) === email);
+    drop_('PhienDangNhap', s => mail_(s.email) === email);
+  }),
+
+  // Cài đặt
+  saveSettings: q => locked_(() => {
+    const s = q.settings || {}, delay = Number(s.delaySec);
+    if (!(delay >= MIN_DELAY && delay <= 3600)) fail_('Khoảng cách giữa hai nhóm từ ' + MIN_DELAY + ' đến 3600 giây.');
+    if (!isMail_(mail_(s.alertEmail))) fail_('Email nhận báo lỗi không hợp lệ.');
+    const have = rows_('CaiDat'), fresh = [];
+    ['contactName', 'hotline', 'delaySec', 'alertEmail', 'aiStyle'].forEach(k => {
+      const v = String(s[k] === undefined ? '' : s[k]).trim().slice(0, 1000), r = have.find(x => x.key === k);
+      if (r) save_('CaiDat', r, { value: v }); else fresh.push({ key: k, value: v });
+    });
+    add_('CaiDat', fresh);
+    setGemini_(s.apiKey, s.model);
+  }),
+
+  report: q => {
+    const today = now_().slice(0, 10), r = range_(q.range, today);
+    return Object.assign({ from: r[0], to: r[1] }, summary_(rows_('BaiDang'), r[0], r[1]));
+  },
+};
+
+function setGemini_(key, model) {
+  if (key) props_().setProperty('GEMINI_API_KEY', String(key).trim());
+  if (model) {
+    const m = String(model).trim().replace(/^models\//, '');
+    if (!/^[\w.-]+$/.test(m)) fail_('Tên model Gemini không hợp lệ.');
+    props_().setProperty('GEMINI_MODEL', m);
+  }
+}
+function folder_() {
+  const id = props_().getProperty('THU_MUC_ANH');
+  if (id) try { return DriveApp.getFolderById(id); } catch (e) { /* thư mục bị xoá: tạo lại */ }
+  const f = DriveApp.createFolder('Mai Home Auto - Ảnh tin mẫu');
+  props_().setProperty('THU_MUC_ANH', f.getId());
+  return f;
+}
+function trash_(img) { try { DriveApp.getFileById(img.fileId).setTrashed(true); } catch (e) { console.warn('Không xoá được ảnh ' + img.fileId); } }
+function mergeGroups_(list, acc, selected) {
+  const have = {}, fresh = [];
+  rows_('Nhom').forEach(g => { have[g.id] = g; });
+  list.forEach(g => {
+    const old = have[g.id];
+    if (!old) { fresh.push({ id: g.id, name: String(g.name).slice(0, 150), url: 'https://www.facebook.com/groups/' + g.id, accounts: acc, selected: String(selected), addedAt: now_() }); return; }
+    const ids = String(old.accounts).split(',').filter(String);
+    const accounts = acc === '*' || ids[0] === '*' ? '*' : ids.indexOf(acc) < 0 ? ids.concat(acc).join(',') : old.accounts;
+    const name = old.name === old.id ? g.name : old.name;
+    if (accounts !== old.accounts || name !== old.name) save_('Nhom', old, { accounts: accounts, name: name });
+  });
+  add_('Nhom', fresh);
+  return fresh.length;
+}
+
+/* ---------- Lượt đăng ---------- */
+function start_(owner) {
+  const st = state_();
+  if (st.status !== 'idle') fail_('Đang có một lượt đăng chưa kết thúc.');
+  const groups = rows_('Nhom').filter(g => yes_(g.selected));
+  if (!rows_('TaiKhoanFB').some(a => yes_(a.selected) && a.status === 'active')) fail_('Chưa chọn tài khoản Facebook nào đang đăng nhập.');
+  if (!rows_('TinMau').some(t => yes_(t.selected))) fail_('Chưa chọn tin mẫu nào.');
+  if (!groups.length) fail_('Chưa chọn nhóm nào.');
+  for (let i = groups.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const x = groups[i]; groups[i] = groups[j]; groups[j] = x; }
+  const runId = id_('r_'), t = now_();
+  add_('BaiDang', groups.map(g => ({ id: id_('b_'), runId: runId, time: t, status: 'queued', groupId: g.id, groupName: g.name, groupUrl: g.url, owner: owner })));
+  setState_({ status: 'running', runId: runId, owner: owner, startedAt: t, total: groups.length, nextAt: 0 });
+}
+
+/** Chọn tài khoản lâu chưa dùng nhất và tin mẫu lâu chưa xuất hiện nhất trong đúng nhóm đó. */
+function pick_(groupId, accounts, templates, history) {
+  const used = history.filter(r => ['success', 'pending', 'failed', 'posting'].indexOf(r.status) >= 0);
+  const last = test => { for (let i = used.length - 1; i >= 0; i--) if (test(used[i])) return i; return -1; };
+  const best = (list, score) => list.map(x => ({ x: x, s: score(x) })).sort((a, b) => a.s[0] - b.s[0] || a.s[1] - b.s[1])[0].x;
+  return {
+    account: best(accounts, a => [last(r => r.accountId === a.id), 0]),
+    template: best(templates, t => [last(r => r.templateId === t.id && r.groupId === groupId), last(r => r.templateId === t.id)]),
+  };
+}
+const memberOf_ = (g, a) => g.accounts === '*' || String(g.accounts).split(',').indexOf(a.id) >= 0;
+
+function reserve_() {
+  const st = state_();
+  if (st.status !== 'running') return null;
+  if (Date.now() < (st.nextAt || 0)) return { wait: st.nextAt - Date.now() };
+  const list = rows_('BaiDang', (st.total || 0) + 2000), run = list.filter(r => r.runId === st.runId);
+  // Máy trạm chỉ làm từng bài một, nên bài còn "đang đăng" lúc này là bài bị ngắt giữa chừng. Không đăng lại để tránh trùng.
+  run.filter(r => r.status === 'posting').forEach(r => close_(r, { status: 'failed', error: 'Bị ngắt giữa chừng, không rõ đã lên bài chưa. Hãy kiểm tra nhóm.' }));
+  const groups = rows_('Nhom'), accounts = rows_('TaiKhoanFB').filter(a => yes_(a.selected) && a.status === 'active');
+  const templates = rows_('TinMau').filter(t => yes_(t.selected));
+  for (const r of run.filter(x => x.status === 'queued')) {
+    const g = groups.find(x => x.id === r.groupId), can = g ? accounts.filter(a => memberOf_(g, a)) : [];
+    if (!g || !can.length || !templates.length) {
+      close_(r, { status: 'failed', error: !g ? 'Nhóm đã bị xoá khỏi danh sách.' : !templates.length ? 'Không còn tin mẫu nào được chọn.' : 'Không còn tài khoản Facebook hoạt động nào là thành viên nhóm này.' });
+      continue;
+    }
+    const p = pick_(r.groupId, can, templates, list);
+    save_('BaiDang', r, { status: 'posting', time: now_(), accountId: p.account.id, accountName: p.account.name, templateId: p.template.id, templateName: p.template.name });
+    return { row: r, template: p.template, recent: list.filter(x => x.templateId === p.template.id && x.content).slice(-3).map(x => x.content) };
+  }
+  setState_(Object.assign(st, { status: 'idle' }));
+  return null;
+}
+function close_(r, patch) {
+  save_('BaiDang', r, Object.assign({ time: now_() }, patch));
+  if (patch.status === 'failed') logError_('post', r.owner, 'Nhóm "' + r.groupName + '", tài khoản "' + (r.accountName || '-') + '": ' + patch.error);
+}
+
+/* ---------- AI viết lại nội dung ---------- */
+function base_(t, s) {
+  let c = String(t.content).replace(/\{ten\}/gi, s.contactName).replace(/\{hotline\}/gi, s.hotline);
+  if (s.hotline && digits_(c).indexOf(digits_(s.hotline)) < 0) c += '\n\nLiên hệ: ' + (s.contactName ? s.contactName + ' - ' : '') + s.hotline;
+  return c;
+}
+const digits_ = v => String(v).replace(/\D/g, '');
+/** Các con số trong bài (giá, diện tích, điện thoại); bỏ số thứ tự đầu dòng. */
+function numbers_(text) {
+  return (String(text).replace(/^\s*\d+[.)]\s/gm, '').replace(/(\d)[ .,-](?=\d)/g, '$1').match(/\d+/g) || []);
+}
+/** AI không được làm mất hay bịa thêm con số nào. */
+function sameFacts_(source, text) {
+  const a = numbers_(source), b = numbers_(text);
+  return a.every(n => b.indexOf(n) >= 0) && b.every(n => n.length < 2 || a.indexOf(n) >= 0);
+}
+function write_(t, recent, s) {
+  const source = base_(t, s), key = props_().getProperty('GEMINI_API_KEY');
+  if (!key) return { text: source, ai: false, error: 'Chưa cấu hình Gemini API key, dùng nguyên nội dung mẫu.' };
+  let error = '';
+  for (let i = 0; i < 2; i++) {
+    try {
+      const text = gemini_(key, source, recent, s);
+      if (sameFacts_(source, text)) return { text: text, ai: true };
+      error = 'AI làm sai lệch số liệu so với tin mẫu, dùng nguyên nội dung mẫu.';
+    } catch (e) { error = 'Gemini lỗi, dùng nguyên nội dung mẫu: ' + e.message; }
+  }
+  return { text: source, ai: false, error: error };
+}
+function gemini_(key, source, recent, s) {
+  const prompt = [
+    'Bạn là môi giới bất động sản viết bài đăng nhóm Facebook bằng tiếng Việt có dấu.',
+    'Viết lại TIN GỐC thành một bài mới: đổi câu mở đầu, cách diễn đạt và thứ tự ý.',
+    'Bắt buộc: giữ đúng mọi thông tin và viết mọi con số (giá, diện tích, số phòng, điện thoại) bằng chữ số y như tin gốc; không thêm thông tin, con số hay cam kết không có trong tin gốc.',
+    'Chỉ trả về nội dung bài đăng, văn bản thuần, không markdown, không lời dẫn.',
+    s.aiStyle ? 'Phong cách: ' + s.aiStyle : '',
+    '--- TIN GỐC ---', source,
+    recent.length ? '--- CÁC BẢN GẦN ĐÂY, HÃY VIẾT KHÁC ĐI ---\n' + recent.join('\n---\n') : '',
+  ].filter(String).join('\n');
+  const model = props_().getProperty('GEMINI_MODEL') || DEFAULT_MODEL;
+  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+    method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, muteHttpExceptions: true,
+    payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 1 } }),
+  });
+  const j = JSON.parse(r.getContentText() || '{}');
+  if (r.getResponseCode() !== 200) throw new Error((j.error && j.error.message) || 'HTTP ' + r.getResponseCode());
+  const c = (j.candidates || [])[0] || {};
+  const text = ((c.content && c.content.parts) || []).filter(p => !p.thought).map(p => p.text || '').join('').replace(/\*\*/g, '').trim();
+  if (!text || (c.finishReason && c.finishReason !== 'STOP')) throw new Error('AI trả về nội dung không trọn vẹn.');
+  return text;
+}
+
+/* ---------- Máy trạm ---------- */
+const WORKER = {
+  poll: () => {
+    props_().setProperty('HB', String(Date.now()));
+    if (scheduleDue_()) locked_(runSchedules_);
+    return { status: state_().status, commands: rows_('TaiKhoanFB').filter(a => a.command).map(a => ({ id: a.id, name: a.name, command: a.command })) };
+  },
+  claim: () => {
+    const job = locked_(reserve_);
+    if (!job || job.wait) return job;
+    const w = write_(job.template, job.recent, settings_()); // gọi AI ngoài khoá để không chặn người dùng
+    return locked_(() => {
+      const st = state_(), r = rows_('BaiDang', (st.total || 0) + 50).find(x => x.id === job.row.id);
+      if (!r || r.status !== 'posting') return null;
+      if (st.status !== 'running' || st.runId !== r.runId) { // người dùng vừa bấm Dừng hoặc Tạm dừng
+        save_('BaiDang', r, { status: st.status === 'paused' && st.runId === r.runId ? 'queued' : 'cancelled', accountId: '', accountName: '', templateId: '', templateName: '' });
+        return null;
+      }
+      save_('BaiDang', r, { content: w.text, ai: String(w.ai) });
+      if (w.error && st.aiError !== w.error) { logError_('tech', r.owner, w.error); setState_(Object.assign(st, { aiError: w.error })); }
+      return { job: { id: r.id, accountId: r.accountId, groupId: r.groupId, groupName: r.groupName, content: w.text, images: rows_('Anh').filter(i => i.templateId === r.templateId).map(i => i.id) } };
+    });
+  },
+  image: q => {
+    const f = DriveApp.getFileById(one_('Anh', q.id, 'ảnh').fileId);
+    return { data: Utilities.base64Encode(f.getBlob().getBytes()) };
+  },
+  result: q => locked_(() => {
+    const st = state_(), r = rows_('BaiDang', (st.total || 0) + 500).find(x => x.id === q.id);
+    if (!r || r.status !== 'posting') return;
+    if (['success', 'pending', 'failed'].indexOf(q.status) < 0) fail_('Kết quả không hợp lệ.');
+    close_(r, { status: q.status, error: q.status === 'failed' ? String(q.error || 'Không rõ lỗi').slice(0, 500) : '' });
+    if (q.accountStatus) {
+      const a = rows_('TaiKhoanFB').find(x => x.id === r.accountId);
+      if (a) save_('TaiKhoanFB', a, { status: q.accountStatus === 'blocked' ? 'blocked' : 'logged_out', note: String(q.error || '').slice(0, 300) });
+      logError_('account', r.owner, 'Tài khoản Facebook "' + r.accountName + '" đã ngừng đăng: ' + q.error);
+    }
+    if (st.runId === r.runId) setState_(Object.assign(st, { nextAt: Date.now() + settings_().delaySec * 1000 }));
+  }),
+  commandDone: q => locked_(() => {
+    const a = rows_('TaiKhoanFB').find(x => x.id === q.id);
+    if (!a || a.command !== q.command) return; // người dùng đã ra lệnh khác
+    if (q.command === 'delete' && !q.error) {
+      rows_('Nhom').forEach(g => {
+        const ids = String(g.accounts).split(',');
+        if (ids.indexOf(a.id) >= 0) save_('Nhom', g, { accounts: ids.filter(i => i !== a.id).join(',') });
+      });
+      drop_('TaiKhoanFB', x => x.id === a.id);
+      return;
+    }
+    const patch = { command: '', note: String(q.error || '').slice(0, 300) };
+    if (['active', 'logged_out', 'blocked'].indexOf(q.status) >= 0) patch.status = q.status;
+    if (q.uid) patch.uid = q.uid;
+    if (q.groups) patch.note = 'Quét được ' + q.groups.length + ' nhóm, thêm mới ' + mergeGroups_(q.groups.filter(g => /^[\w.-]+$/.test(g.id)), a.id, false) + '.';
+    save_('TaiKhoanFB', a, patch);
+    if (q.error) logError_('account', a.addedBy, 'Tài khoản Facebook "' + a.name + '": ' + q.error);
+  }),
+  techError: q => locked_(() => logError_('tech', '', 'Máy trạm: ' + q.message)),
+  /** GitHub Actions gọi để chuyển secret Gemini sang đây. */
+  syncGemini: q => { if (!q.apiKey && !q.model) fail_('Chưa có secret GEMINI_API_KEY hoặc GEMINI_MODEL.'); setGemini_(q.apiKey, q.model); return { model: props_().getProperty('GEMINI_MODEL') || DEFAULT_MODEL }; },
+};
+
+/* ---------- Lịch và email ---------- */
+function clock_() { const n = now_(); return { date: n.slice(0, 10), min: toMin_(n.slice(11, 16)), dow: dow_(n.slice(0, 10)) }; }
+const toMin_ = hm => Number(String(hm).slice(0, 2)) * 60 + Number(String(hm).slice(3, 5));
+/** '' chưa tới giờ | 'due' tới giờ | 'missed' lỡ giờ */
+function dueState_(l, c) {
+  if (!yes_(l.enabled) || l.lastFired === c.date) return '';
+  if (l.date) { if (l.date < c.date) return 'missed'; if (l.date > c.date) return ''; }
+  else if (String(l.days).split(',').indexOf(String(c.dow)) < 0) return '';
+  const late = c.min - toMin_(l.time);
+  return late < 0 ? '' : late <= GRACE_MIN ? 'due' : 'missed';
+}
+function scheduleDue_() { const c = clock_(); return rows_('Lich').some(l => dueState_(l, c)); }
+function runSchedules_() {
+  const c = clock_();
+  rows_('Lich').forEach(l => {
+    const d = dueState_(l, c);
+    if (!d || (d === 'due' && state_().status !== 'idle')) return; // đang bận: chờ trong 60 phút
+    save_('Lich', l, { lastFired: c.date, enabled: String(!l.date) });
+    if (d === 'missed') { logError_('post', l.owner, 'Lịch "' + l.name + '" lúc ' + l.time + ' bị lỡ vì có lượt đăng khác chưa xong hoặc hệ thống gián đoạn.'); return; }
+    try { start_(l.owner); } catch (e) { logError_('post', l.owner, 'Lịch "' + l.name + '" không chạy được: ' + e.message); }
+  });
+}
+/** Chạy tự động mỗi 5 phút. */
+function dinhKy() {
+  locked_(() => {
+    if (scheduleDue_()) runSchedules_();
+    const p = props_(), seen = Number(p.getProperty('HB') || 0), off = state_().status === 'running' && Date.now() - seen > 10 * 60000;
+    if (off && !p.getProperty('DA_BAO_MAT_MAY')) { logError_('tech', state_().owner, 'Máy trạm mất kết nối hơn 10 phút trong khi đang có lượt đăng. Hãy kiểm tra máy tính có bật và có mạng.'); p.setProperty('DA_BAO_MAT_MAY', '1'); }
+    if (!off) p.deleteProperty('DA_BAO_MAT_MAY');
+    sendErrors_();
+  });
+}
+/** Gom lỗi thành một email: người quản trị nhận mọi lỗi, người đăng nhận lỗi tài khoản và lỗi đăng bài của mình. */
+function sendErrors_() {
+  const list = rows_('Loi', 500).filter(r => !yes_(r.notified));
+  if (!list.length) return;
+  const admin = mail_(settings_().alertEmail) || mail_(Session.getEffectiveUser().getEmail()), box = {};
+  list.forEach(r => {
+    const to = [admin];
+    if (r.kind !== 'tech' && r.owner && to.indexOf(mail_(r.owner)) < 0) to.push(mail_(r.owner));
+    to.filter(String).forEach(m => { (box[m] = box[m] || []).push(r); });
+  });
+  if (MailApp.getRemainingDailyQuota() < Object.keys(box).length) return;
+  const label = { tech: 'Lỗi kỹ thuật', post: 'Lỗi đăng bài', account: 'Lỗi tài khoản Facebook' };
+  Object.keys(box).forEach(m => MailApp.sendEmail({
+    to: m, name: 'Mai Home Auto', subject: '[Mai Home Auto] ' + box[m].length + ' lỗi cần kiểm tra',
+    body: box[m].map(r => r.time + '  ' + (label[r.kind] || r.kind) + '\n' + r.message).join('\n\n') + '\n\nXem chi tiết trong mục Báo cáo của phần mềm.',
+  }));
+  list.forEach(r => save_('Loi', r, { notified: 'true' }));
+}
+
+/* ---------- Báo cáo ---------- */
+const utc_ = d => new Date(d + 'T00:00:00Z');
+const iso_ = d => d.toISOString().slice(0, 10);
+const dow_ = d => utc_(d).getUTCDay() || 7;
+const plus_ = (d, n) => { const x = utc_(d); x.setUTCDate(x.getUTCDate() + n); return iso_(x); };
+const dayDiff_ = (a, b) => Math.round((utc_(b) - utc_(a)) / 864e5);
+function range_(key, today) {
+  const y = Number(today.slice(0, 4)), m = Number(today.slice(5, 7)), first = (yy, mm) => iso_(new Date(Date.UTC(yy, mm - 1, 1)));
+  const mon = plus_(today, 1 - dow_(today));
+  switch (key) {
+    case 'yesterday': return [plus_(today, -1), plus_(today, -1)];
+    case 'week': return [mon, today];
+    case 'lastWeek': return [plus_(mon, -7), plus_(mon, -1)];
+    case 'month': return [first(y, m), today];
+    case 'lastMonth': return [first(y, m - 1), plus_(first(y, m), -1)];
+    case '3months': {
+      const end = plus_(first(y, m - 2), -1), d = Math.min(Number(today.slice(8)), Number(end.slice(8))); // 31/5 lùi 3 tháng = ngày cuối tháng 2
+      return [end.slice(0, 8) + ('0' + d).slice(-2), today];
+    }
+    case 'year': return [y + '-01-01', today];
+    case 'lastYear': return [(y - 1) + '-01-01', (y - 1) + '-12-31'];
+    default: return [today, today];
+  }
+}
+function summary_(rows, from, to) {
+  const list = rows.filter(r => { const d = String(r.time).slice(0, 10); return d >= from && d <= to && ['success', 'pending', 'failed'].indexOf(r.status) >= 0; });
+  const group = (idKey, nameKey) => {
+    const m = {};
+    list.forEach(r => {
+      const k = r[idKey] || '-', g = m[k] = m[k] || { name: '', ok: 0, failed: 0 };
+      g.name = r[nameKey] || '(chưa gán)';
+      if (r.status === 'failed') g.failed++; else g.ok++;
+    });
+    return Object.keys(m).map(k => m[k]).sort((a, b) => b.ok + b.failed - a.ok - a.failed);
+  };
+  const n = s => list.filter(r => r.status === s).length;
+  return { ok: n('success') + n('pending'), pending: n('pending'), failed: n('failed'), byAccount: group('accountId', 'accountName'), byTemplate: group('templateId', 'templateName'), list: list.slice(-100).reverse().map(brief_) };
+}
+
+/* ---------- Cài đặt lần đầu (chạy lại bao nhiêu lần cũng không mất dữ liệu) ---------- */
+function caiDatLanDau() {
+  const p = props_(), ss = SpreadsheetApp.getActiveSpreadsheet() || book_();
+  p.setProperty('SHEET_ID', ss.getId());
+  ss.setSpreadsheetTimeZone(TZ);
+  Object.keys(TABS).forEach(name => {
+    const s = ss.getSheetByName(name) || ss.insertSheet(name), n = TABS[name].length;
+    s.getRange(1, 1, s.getMaxRows(), n).setNumberFormat('@');
+    s.getRange(1, 1, 1, n).setValues([TABS[name].map(c => c[1])]).setFontWeight('bold').setBackground('#0D47A1').setFontColor('#FFFFFF');
+    s.setFrozenRows(1);
+    if (name === 'PhienDangNhap') s.hideSheet();
+  });
+  const me = mail_(Session.getEffectiveUser().getEmail());
+  if (!rows_('Users').length) add_('Users', [{ email: me, name: '', addedBy: 'Cài đặt lần đầu', addedAt: now_() }]);
+  if (!rows_('CaiDat').some(r => r.key === 'alertEmail')) add_('CaiDat', [{ key: 'alertEmail', value: me }]);
+  if (!p.getProperty('KET_NOI')) p.setProperty('KET_NOI', (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''));
+  folder_();
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'dinhKy').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('dinhKy').timeBased().everyMinutes(5).create();
+  console.log('Cài đặt xong. MÃ KẾT NỐI (giữ kín): ' + p.getProperty('KET_NOI'));
+}
+function onOpen() { SpreadsheetApp.getUi().createMenu('Mai Home Auto').addItem('Xem mã kết nối', 'xemMaKetNoi').addToUi(); }
+function xemMaKetNoi() { SpreadsheetApp.getUi().alert('Mã kết nối (giữ kín):\n\n' + (props_().getProperty('KET_NOI') || 'Chưa có. Hãy chạy hàm caiDatLanDau trước.')); }

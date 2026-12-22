@@ -1,0 +1,26 @@
+# Chuyển GEMINI_API_KEY và GEMINI_MODEL từ GitHub Secrets sang hệ thống.
+# Sau khi sửa secret: tab Actions > Đồng bộ Gemini > Run workflow.
+name: Đồng bộ Gemini
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  dong-bo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+          MA_KET_NOI: ${{ secrets.MA_KET_NOI }}
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const url = fs.readFileSync("config.js", "utf8").match(/API_URL:\s*\x27([^\x27]+)\x27/)?.[1];
+            if (!url) throw new Error("Chưa điền API_URL trong config.js");
+            const e = process.env;
+            const r = await fetch(url, { method: "POST", body: JSON.stringify({ action: "syncGemini", secret: e.MA_KET_NOI, apiKey: e.GEMINI_API_KEY, model: e.GEMINI_MODEL }) });
+            const j = await r.json();
+            if (!j.ok) throw new Error(j.error);
+            console.log("Đã đồng bộ. Model đang dùng: " + j.data.model);
+          '
