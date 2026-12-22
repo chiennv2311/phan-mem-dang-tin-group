@@ -32,7 +32,7 @@ test('từ đăng nhập tới báo cáo', { timeout: 240000 }, async () => {
     await pg.click('#gg'); await pg.locator('.shell').waitFor();
 
     await nav('Tài khoản FB');
-    for (const n of ['Facebook Mai', 'Facebook Chiến']) { await pg.fill('#accform [name=name]', n); await pg.click('#accform .main'); await pg.locator('.item', { hasText: n }).first().waitFor(); }
+    for (const n of ['Facebook Mai', 'Facebook Chiến']) { await pg.locator('details:not([open]) summary').click(); await pg.fill('#accform [name=name]', n); await pg.click('#accform button'); await pg.locator('.item', { hasText: n }).first().waitFor(); }
     await pg.waitForFunction(() => document.querySelectorAll('.tag').length === 2 && [...document.querySelectorAll('.tag')].every(t => t.textContent === 'Đang đăng nhập'), null, { timeout: 40000 }); await shot('02-tai-khoan');
 
     await nav('Tin mẫu');

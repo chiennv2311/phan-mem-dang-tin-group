@@ -6,7 +6,8 @@ Phần mềm đăng tin bất động sản lên các nhóm Facebook đã chọn
 |---|---|---|
 | Giao diện (`index.html`, `assets/`) | GitHub Pages | Điều khiển, soạn tin, xem báo cáo trên máy tính và điện thoại |
 | Bộ não (`backend/Code.gs`) | Apps Script gắn với Google Sheet | Phân quyền, lịch, gọi Gemini, chia bài, gửi email lỗi, báo cáo |
-| Máy trạm (`worker/`) | Một máy tính Windows luôn bật | Mở Chrome bằng tài khoản Facebook đã đăng nhập và đăng bài |
+| Tiện ích Chrome (`extension/`, tải qua `tien-ich.zip`) | Chrome đang đăng nhập Facebook | Đăng bài bằng chính phiên Facebook đó, không cần đăng nhập lại |
+| Máy trạm (`worker/`, tuỳ chọn) | Một máy tính Windows luôn bật | Đăng bài bằng cửa sổ Chrome riêng |
 
 ## Cài đặt lần đầu
 
@@ -31,7 +32,14 @@ Nhập key trong mục **Cài đặt** của phần mềm, hoặc dùng GitHub S
 
 Nơi nào lưu sau cùng thì giá trị đó được dùng.
 
-### 4. Máy trạm
+### 4. Tiện ích Chrome (cách nên dùng)
+1. Trên Chrome máy tính đang đăng nhập Facebook, mở https://dangtin.maihome.net > **Tài khoản FB**, tải tiện ích và giải nén vào thư mục cố định.
+2. Mở `chrome://extensions`, bật **Chế độ dành cho nhà phát triển**, bấm **Tải tiện ích đã giải nén** và chọn thư mục đó.
+3. Tải lại trang, đặt tên gợi nhớ, bấm **Kết nối Facebook này**.
+
+Mỗi hồ sơ Chrome dùng một Facebook. Muốn thêm Facebook khác thì tạo hồ sơ Chrome mới và làm lại. Khi đăng, Chrome phải đang mở; mỗi bài mở một cửa sổ nhỏ rồi tự đóng. Máy không được ngủ.
+
+### 5. Máy trạm (chỉ khi muốn dùng cửa sổ đăng nhập riêng)
 1. Trên máy Windows luôn bật: tải repo bằng **Code > Download ZIP** và giải nén vào thư mục cố định.
 2. Chạy `worker/cai-dat.bat`, dán mã kết nối.
 3. Tắt chế độ ngủ của máy và giữ phiên Windows đăng nhập (khoá màn hình vẫn được).
@@ -47,7 +55,7 @@ Chỉ cài trên **một** máy. Nhật ký và ảnh chụp bài lỗi nằm tr
 - Email lỗi được gom và gửi mỗi 5 phút.
 
 ## Bảo trì
-- **Facebook đổi giao diện** (nhiều bài báo "Không thấy ô viết bài"): sửa `worker/nhan-dien.js`, chép sang máy trạm rồi khởi động lại máy.
+- **Facebook đổi giao diện** (nhiều bài báo "Không thấy ô viết bài"): sửa `extension/facebook.js` và `worker/nhan-dien.js` giống nhau, chạy `python3 test/dong-goi.py`, rồi cập nhật thư mục tiện ích và bấm tải lại trong `chrome://extensions`. Máy trạm thì chép file sang và khởi động lại.
 - **Sửa `Code.gs`**: dán lại vào Apps Script, rồi **Quản lý các lần triển khai > Chỉnh sửa > Phiên bản mới**. Địa chỉ `/exec` giữ nguyên.
 - **Lộ mã kết nối**: xoá thuộc tính `KET_NOI` trong Cài đặt dự án Apps Script, chạy lại `caiDatLanDau`, rồi cài lại máy trạm và đổi secret `MA_KET_NOI`.
 

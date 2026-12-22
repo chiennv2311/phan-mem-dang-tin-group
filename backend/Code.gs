@@ -11,7 +11,7 @@ const DEFAULT_MODEL = 'gemini-flash-latest';
 // Thứ tự cột là cố định; tên hiển thị trên Sheet là phần tử thứ hai.
 const TABS = {
   Users: [['email', 'Email'], ['name', 'Tên'], ['addedBy', 'Người thêm'], ['addedAt', 'Ngày thêm'], ['lastLogin', 'Đăng nhập gần nhất']],
-  TaiKhoanFB: [['id', 'Mã'], ['name', 'Tên gợi nhớ'], ['uid', 'Facebook UID'], ['status', 'Trạng thái'], ['selected', 'Dùng để đăng'], ['command', 'Lệnh chờ máy trạm'], ['note', 'Ghi chú'], ['addedBy', 'Người thêm'], ['addedAt', 'Ngày thêm']],
+  TaiKhoanFB: [['id', 'Mã'], ['name', 'Tên gợi nhớ'], ['uid', 'Facebook UID'], ['status', 'Trạng thái'], ['selected', 'Dùng để đăng'], ['command', 'Lệnh chờ máy trạm'], ['note', 'Ghi chú'], ['addedBy', 'Người thêm'], ['addedAt', 'Ngày thêm'], ['host', 'Nơi chạy (ext = tiện ích Chrome)'], ['key', 'Mã băm khoá tiện ích']],
   Nhom: [['id', 'Mã nhóm'], ['name', 'Tên nhóm'], ['url', 'Link'], ['accounts', 'Tài khoản là thành viên'], ['selected', 'Chọn đăng'], ['addedAt', 'Ngày thêm']],
   TinMau: [['id', 'Mã'], ['name', 'Tên tin'], ['content', 'Nội dung'], ['selected', 'Dùng để đăng'], ['updatedBy', 'Người sửa'], ['updatedAt', 'Ngày sửa']],
   Anh: [['id', 'Mã'], ['templateId', 'Mã tin mẫu'], ['fileId', 'Mã file Drive'], ['name', 'Tên ảnh'], ['thumb', 'Ảnh thu nhỏ'], ['addedAt', 'Ngày thêm']],
@@ -103,9 +103,7 @@ function doPost(e) {
     action = String(q.action || '');
     if (action === 'login') return out_({ ok: true, data: login_(q) });
     if (Object.prototype.hasOwnProperty.call(WORKER, action)) {
-      const secret = props_().getProperty('KET_NOI');
-      if (!secret || q.secret !== secret) fail_('Mã kết nối không đúng.');
-      return out_({ ok: true, data: WORKER[action](q) });
+      return out_({ ok: true, data: WORKER[action](q, workerAuth_(action, q)) });
     }
     if (!Object.prototype.hasOwnProperty.call(USER, action)) fail_('Thao tác không hợp lệ.');
     const me = auth_(q.token);
@@ -116,6 +114,22 @@ function doPost(e) {
     return out_({ ok: false, error: err.user ? err.message : 'Lỗi kỹ thuật, hệ thống đã ghi nhận: ' + err.message });
   }
 }
+
+/** Trả về null nếu là máy trạm, hoặc tài khoản tương ứng nếu là tiện ích Chrome (chỉ được đụng tới đúng tài khoản đó). */
+function workerAuth_(action, q) {
+  if (q.browserKey) {
+    const h = hash_(q.browserKey), a = rows_('TaiKhoanFB').find(x => x.host === 'ext' && x.key === h);
+    if (!a || ['poll', 'claim', 'image', 'result', 'commandDone'].indexOf(action) < 0) fail_('Trình duyệt chưa được kết nối.');
+    return a;
+  }
+  const secret = props_().getProperty('KET_NOI');
+  if (!secret || q.secret !== secret) fail_('Mã kết nối không đúng.');
+  return null;
+}
+const mine_ = who => a => who ? a.id === who.id : a.host !== 'ext';
+const hbKey_ = a => a && a.host === 'ext' ? 'HB_' + a.id : 'HB';
+const seen_ = a => Number(props_().getProperty(hbKey_(a)) || 0);
+const online_ = a => Date.now() - seen_(a) < OFFLINE_MS;
 
 /* ---------- Đăng nhập ---------- */
 function hash_(t) {
@@ -158,14 +172,14 @@ const bool_ = keys => o => { const c = pub_(o); keys.forEach(k => { c[k] = yes_(
 function status_() {
   const st = state_(), list = rows_('BaiDang', (st.total || 0) + 50), run = list.filter(r => r.runId === st.runId && st.runId);
   const n = k => run.filter(r => k.indexOf(r.status) >= 0).length;
-  const hb = Number(props_().getProperty('HB') || 0);
+  const accounts = rows_('TaiKhoanFB').map(a => { const c = bool_(['selected'])(a); delete c.key; c.online = online_(a); return c; });
   return {
     status: st.status, startedAt: st.startedAt || '', owner: st.owner || '', nextAt: st.nextAt || 0,
     total: run.length, done: n(['success', 'pending']), failed: n(['failed']), left: n(['queued', 'posting']),
-    workerOnline: Date.now() - hb < OFFLINE_MS, workerSeen: hb,
+    workerOnline: online_(null) || accounts.some(a => a.online),
     current: run.filter(r => r.status === 'posting').map(r => r.groupName + ' (' + r.accountName + ')')[0] || '',
     recent: list.filter(r => ['success', 'pending', 'failed'].indexOf(r.status) >= 0).slice(-30).reverse().map(brief_),
-    accounts: rows_('TaiKhoanFB').map(bool_(['selected'])),
+    accounts: accounts,
   };
 }
 const brief_ = r => ({ id: r.id, time: r.time, status: r.status, groupName: r.groupName, groupUrl: r.groupUrl, accountName: r.accountName, templateName: r.templateName, content: r.content, error: r.error, ai: yes_(r.ai) });
@@ -243,8 +257,26 @@ const USER = {
     if (rows_('TaiKhoanFB').length >= MAX_ACCOUNTS) fail_('Tối đa ' + MAX_ACCOUNTS + ' tài khoản Facebook.');
     add_('TaiKhoanFB', [{ id: id_('fb_'), name: name, status: 'logging_in', selected: 'true', command: 'login', addedBy: me, addedAt: now_() }]);
   }),
+  /** Gắn Facebook đang đăng nhập sẵn trong Chrome của người dùng, qua tiện ích Chrome. */
+  addBrowserAccount: (q, me) => locked_(() => {
+    const uid = String(q.uid || ''), list = rows_('TaiKhoanFB');
+    if (!/^\d{3,25}$/.test(uid)) fail_('Chưa thấy Facebook đăng nhập trên trình duyệt này.');
+    const key = Utilities.getUuid() + Utilities.getUuid(), old = list.find(a => a.uid === uid && a.host === 'ext');
+    const patch = { uid: uid, status: 'active', command: '', note: '', host: 'ext', key: hash_(key) };
+    if (old) { save_('TaiKhoanFB', old, patch); props_().setProperty(hbKey_(old), String(Date.now())); return { id: old.id, key: key, uid: uid }; }
+    if (list.some(a => a.uid === uid)) fail_('Facebook này đã có trong danh sách. Hãy xoá tài khoản cũ trước.');
+    if (list.length >= MAX_ACCOUNTS) fail_('Tối đa ' + MAX_ACCOUNTS + ' tài khoản Facebook.');
+    const name = String(q.name || '').trim().slice(0, 60);
+    if (!name) fail_('Hãy nhập tên gợi nhớ cho tài khoản.');
+    const a = Object.assign({ id: id_('fb_'), name: name, selected: 'true', addedBy: me, addedAt: now_() }, patch);
+    add_('TaiKhoanFB', [a]);
+    props_().setProperty(hbKey_(a), String(Date.now()));
+    return { id: a.id, key: key, uid: uid };
+  }),
   accountCommand: q => locked_(() => {
     const a = one_('TaiKhoanFB', q.id, 'tài khoản');
+    if (a.host === 'ext' && (q.command === 'delete' || q.command === 'logout')) return removeAccount_(a); // chỉ ngắt kết nối, Facebook trong Chrome vẫn đăng nhập
+    if (a.host !== 'ext' && q.command === 'delete' && a.status !== 'active' && !a.uid && !online_(a)) return removeAccount_(a); // chưa từng đăng nhập, không có gì để xoá trên máy
     if (['login', 'logout', 'scan', 'delete'].indexOf(q.command) < 0) fail_('Lệnh không hợp lệ.');
     if (q.command === 'scan' && a.status !== 'active') fail_('Tài khoản chưa đăng nhập Facebook.');
     save_('TaiKhoanFB', a, Object.assign({ command: q.command, note: '' }, q.command === 'login' ? { status: 'logging_in' } : q.command === 'scan' ? {} : { status: 'logged_out' }));
@@ -321,6 +353,14 @@ function setGemini_(key, model) {
     props_().setProperty('GEMINI_MODEL', m);
   }
 }
+function removeAccount_(a) {
+  rows_('Nhom').forEach(g => {
+    const ids = String(g.accounts).split(',');
+    if (ids.indexOf(a.id) >= 0) save_('Nhom', g, { accounts: ids.filter(i => i !== a.id).join(',') });
+  });
+  drop_('TaiKhoanFB', x => x.id === a.id);
+  props_().deleteProperty('HB_' + a.id);
+}
 function folder_() {
   const id = props_().getProperty('THU_MUC_ANH');
   if (id) try { return DriveApp.getFolderById(id); } catch (e) { /* thư mục bị xoá: tạo lại */ }
@@ -370,14 +410,21 @@ function pick_(groupId, accounts, templates, history) {
 }
 const memberOf_ = (g, a) => g.accounts === '*' || String(g.accounts).split(',').indexOf(a.id) >= 0;
 
-function reserve_() {
+function reserve_(who) {
   const st = state_();
   if (st.status !== 'running') return null;
   if (Date.now() < (st.nextAt || 0)) return { wait: st.nextAt - Date.now() };
   const list = rows_('BaiDang', (st.total || 0) + 2000), run = list.filter(r => r.runId === st.runId);
-  // Máy trạm chỉ làm từng bài một, nên bài còn "đang đăng" lúc này là bài bị ngắt giữa chừng. Không đăng lại để tránh trùng.
-  run.filter(r => r.status === 'posting').forEach(r => close_(r, { status: 'failed', error: 'Bị ngắt giữa chừng, không rõ đã lên bài chưa. Hãy kiểm tra nhóm.' }));
-  const groups = rows_('Nhom'), accounts = rows_('TaiKhoanFB').filter(a => yes_(a.selected) && a.status === 'active');
+  const all = rows_('TaiKhoanFB'), isMine = mine_(who);
+  // Mỗi nơi chạy chỉ làm từng bài một, nên bài của chính nó còn "đang đăng" lúc này là bài bị ngắt giữa chừng. Không đăng lại để tránh trùng.
+  // Bài do nơi khác đang đăng thì chờ, quá 15 phút mới coi là bị ngắt.
+  for (const r of run.filter(x => x.status === 'posting')) {
+    const a = all.find(x => x.id === r.accountId), age = Date.now() - Date.parse(String(r.time).replace(' ', 'T') + '+07:00');
+    if (a && !isMine(a) && age < 15 * 60000) return { wait: 5000 };
+    close_(r, { status: 'failed', error: 'Bị ngắt giữa chừng, không rõ đã lên bài chưa. Hãy kiểm tra nhóm.' });
+  }
+  const groups = rows_('Nhom'), accounts = all.filter(a => yes_(a.selected) && a.status === 'active');
+  let waiting = false;
   const templates = rows_('TinMau').filter(t => yes_(t.selected));
   for (const r of run.filter(x => x.status === 'queued')) {
     const g = groups.find(x => x.id === r.groupId), can = g ? accounts.filter(a => memberOf_(g, a)) : [];
@@ -385,10 +432,14 @@ function reserve_() {
       close_(r, { status: 'failed', error: !g ? 'Nhóm đã bị xoá khỏi danh sách.' : !templates.length ? 'Không còn tin mẫu nào được chọn.' : 'Không còn tài khoản Facebook hoạt động nào là thành viên nhóm này.' });
       continue;
     }
-    const p = pick_(r.groupId, can, templates, list);
+    const ready = can.filter(online_);
+    if (!ready.length) { waiting = true; continue; } // máy hoặc Chrome giữ tài khoản này đang tắt: để dành
+    const p = pick_(r.groupId, ready, templates, list);
+    if (!isMine(p.account)) return { wait: 5000 }; // tới lượt tài khoản ở nơi khác
     save_('BaiDang', r, { status: 'posting', time: now_(), accountId: p.account.id, accountName: p.account.name, templateId: p.template.id, templateName: p.template.name });
     return { row: r, template: p.template, recent: list.filter(x => x.templateId === p.template.id && x.content).slice(-3).map(x => x.content) };
   }
+  if (waiting) return { wait: 20000 };
   setState_(Object.assign(st, { status: 'idle' }));
   return null;
 }
@@ -451,13 +502,14 @@ function gemini_(key, source, recent, s) {
 
 /* ---------- Máy trạm ---------- */
 const WORKER = {
-  poll: () => {
-    props_().setProperty('HB', String(Date.now()));
+  poll: (q, who) => {
+    props_().setProperty(hbKey_(who), String(Date.now()));
     if (scheduleDue_()) locked_(runSchedules_);
-    return { status: state_().status, commands: rows_('TaiKhoanFB').filter(a => a.command).map(a => ({ id: a.id, name: a.name, command: a.command })) };
+    return { status: state_().status, commands: rows_('TaiKhoanFB').filter(a => a.command && mine_(who)(a)).map(a => ({ id: a.id, name: a.name, command: a.command })) };
   },
-  claim: () => {
-    const job = locked_(reserve_);
+  claim: (q, who) => {
+    props_().setProperty(hbKey_(who), String(Date.now()));
+    const job = locked_(() => reserve_(who));
     if (!job || job.wait) return job;
     const w = write_(job.template, job.recent, settings_()); // gọi AI ngoài khoá để không chặn người dùng
     return locked_(() => {
@@ -476,9 +528,11 @@ const WORKER = {
     const f = DriveApp.getFileById(one_('Anh', q.id, 'ảnh').fileId);
     return { data: Utilities.base64Encode(f.getBlob().getBytes()) };
   },
-  result: q => locked_(() => {
+  result: (q, who) => locked_(() => {
     const st = state_(), r = rows_('BaiDang', (st.total || 0) + 500).find(x => x.id === q.id);
     if (!r || r.status !== 'posting') return;
+    const owner = rows_('TaiKhoanFB').find(x => x.id === r.accountId);
+    if (owner && !mine_(who)(owner)) return; // bài của nơi chạy khác
     if (['success', 'pending', 'failed'].indexOf(q.status) < 0) fail_('Kết quả không hợp lệ.');
     close_(r, { status: q.status, error: q.status === 'failed' ? String(q.error || 'Không rõ lỗi').slice(0, 500) : '' });
     if (q.accountStatus) {
@@ -488,15 +542,11 @@ const WORKER = {
     }
     if (st.runId === r.runId) setState_(Object.assign(st, { nextAt: Date.now() + settings_().delaySec * 1000 }));
   }),
-  commandDone: q => locked_(() => {
+  commandDone: (q, who) => locked_(() => {
     const a = rows_('TaiKhoanFB').find(x => x.id === q.id);
-    if (!a || a.command !== q.command) return; // người dùng đã ra lệnh khác
+    if (!a || a.command !== q.command || !mine_(who)(a)) return; // người dùng đã ra lệnh khác
     if (q.command === 'delete' && !q.error) {
-      rows_('Nhom').forEach(g => {
-        const ids = String(g.accounts).split(',');
-        if (ids.indexOf(a.id) >= 0) save_('Nhom', g, { accounts: ids.filter(i => i !== a.id).join(',') });
-      });
-      drop_('TaiKhoanFB', x => x.id === a.id);
+      removeAccount_(a);
       return;
     }
     const patch = { command: '', note: String(q.error || '').slice(0, 300) };
@@ -537,8 +587,8 @@ function runSchedules_() {
 function dinhKy() {
   locked_(() => {
     if (scheduleDue_()) runSchedules_();
-    const p = props_(), seen = Number(p.getProperty('HB') || 0), off = state_().status === 'running' && Date.now() - seen > 10 * 60000;
-    if (off && !p.getProperty('DA_BAO_MAT_MAY')) { logError_('tech', state_().owner, 'Máy trạm mất kết nối hơn 10 phút trong khi đang có lượt đăng. Hãy kiểm tra máy tính có bật và có mạng.'); p.setProperty('DA_BAO_MAT_MAY', '1'); }
+    const p = props_(), off = state_().status === 'running' && rows_('TaiKhoanFB').filter(a => yes_(a.selected) && a.status === 'active' && Date.now() - seen_(a) > 10 * 60000).map(a => a.name).join(', ');
+    if (off && !p.getProperty('DA_BAO_MAT_MAY')) { logError_('tech', state_().owner, 'Tài khoản ' + off + ' mất kết nối hơn 10 phút trong khi đang có lượt đăng. Hãy kiểm tra máy tính, Chrome và mạng.'); p.setProperty('DA_BAO_MAT_MAY', '1'); }
     if (!off) p.deleteProperty('DA_BAO_MAT_MAY');
     sendErrors_();
   });

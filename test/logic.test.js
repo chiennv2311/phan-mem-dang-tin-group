@@ -138,3 +138,36 @@ test('cài đặt chạy lại không mất dữ liệu', () => {
   const { be } = ready(); const n = be.rows('Nhom').length, k = be.props.KET_NOI;
   be.get('caiDatLanDau()'); assert.equal(be.rows('Nhom').length, n); assert.equal(be.props.KET_NOI, k);
 });
+
+test('nhiều nơi chạy: xoay vòng đúng tài khoản, không đụng bài của nhau, khoá riêng từng Chrome', () => {
+  const { be, u, w, must } = ready({ accounts: 1 });
+  const k = must(u('addBrowserAccount', { name: 'Chrome', uid: '12345' })), x = (action, d = {}) => be.call({ ...d, action, browserKey: k.key });
+  assert.equal(x('syncGemini', { apiKey: 'z' }).ok, false); assert.equal(be.call({ action: 'poll', browserKey: 'sai' }).ok, false);
+  const go = () => { be.props.STATE = JSON.stringify({ ...JSON.parse(be.props.STATE), nextAt: 0 }); };
+  must(u('start'));
+  const got = [];
+  for (let i = 0; i < 20 && JSON.parse(be.props.STATE).status === 'running'; i++) {
+    for (const call of [w, x]) {
+      go(); const c = must(call('claim')); if (!c?.job) continue;
+      const other = call === w ? x : w;
+      assert.ok(must(other('claim')).wait); // nơi kia phải chờ, không đánh hỏng bài đang đăng
+      must(other('result', { id: c.job.id, status: 'failed' }));
+      if (other === x) assert.equal(be.rows('BaiDang').find(r => r.id === c.job.id).status, 'posting');
+      must(call('result', { id: c.job.id, status: 'success' })); got.push(c.job.accountId);
+    }
+  }
+  assert.equal(got.length + be.rows('BaiDang').filter(r => r.status === 'failed').length, 4);
+  got.slice(1).forEach((a, i) => assert.notEqual(a, got[i]));
+});
+
+test('Chrome tắt: tài khoản khác làm thay, chỉ còn tài khoản đó thì chờ', () => {
+  const { be, u, w, must, step } = ready({ accounts: 1 });
+  const k = must(u('addBrowserAccount', { name: 'Chrome', uid: '12345' }));
+  be.props['HB_' + k.id] = '1';
+  must(u('start')); let n = 0; while (step()) n++; assert.equal(n, 4);
+  be.get(`rows_('Nhom').forEach(g => save_('Nhom', g, { accounts: '${k.id}' }))`);
+  must(u('start')); go: { be.props.STATE = JSON.stringify({ ...JSON.parse(be.props.STATE), nextAt: 0 }); assert.ok(must(w('claim')).wait); }
+  assert.equal(must(u('status')).left, 4);
+  assert.ok(be.call({ action: 'claim', browserKey: k.key }).data.job);
+  must(u('accountCommand', { id: k.id, command: 'delete' })); assert.equal(be.rows('TaiKhoanFB').length, 1);
+});

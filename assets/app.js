@@ -63,6 +63,7 @@
       if (token) { app.innerHTML = `<div class="boot"><p>${esc(e.message)}</p><br><button class="main" id="again">Thử lại</button></div>`; $('#again').onclick = open; }
       return;
     }
+    if (hasExt()) extId = await ext('info', {}, 3000).then(i => i.id, () => null);
     shell(); render(); tick();
   }
   function shell() {
@@ -143,10 +144,10 @@
       <label class="f">Tài khoản là thành viên<select name="accountId"><option value="">Tất cả tài khoản</option>${D.status.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label><div class="foot"><button class="main">Thêm nhóm</button></div></form>
       <h2>Quét nhóm đã tham gia</h2><div>${D.status.accounts.map(a => `<div class="item"><span class="t"><span>${esc(a.name)}</span><span class="hint">${esc(a.command === 'scan' ? 'Đang quét trên máy tính...' : a.note)}</span></span><button data-do="cmd" data-cmd="scan" data-id="${esc(a.id)}" ${a.status !== 'active' || a.command ? 'disabled' : ''}>Quét nhóm</button></div>`).join('') || '<p class="empty">Hãy thêm tài khoản Facebook trước.</p>'}</div></section></div>`,
 
-    acc: () => `<div class="page p-two"><section class="card"><h2>Tài khoản Facebook ${D.status.accounts.length}/3</h2><div class="scroll">${D.status.accounts.map(a => `<div class="item" style="flex-wrap:wrap"><span class="t"><b>${esc(a.name)}</b>${tag(ACC[a.status])}<span class="hint">${esc({ login: 'Cửa sổ Facebook sẽ mở trên máy tính.', scan: 'Đang quét nhóm...', logout: 'Đang đăng xuất...', delete: 'Đang xoá khỏi máy tính...' }[a.command] || a.note)}</span></span>
-      <span>${a.status === 'active' ? cmd(a, 'logout', 'Đăng xuất') : cmd(a, 'login', 'Đăng nhập')} ${cmd(a, 'delete', 'Xoá')}</span></div>`).join('') || '<p class="empty">Chưa có tài khoản nào.</p>'}</div></section>
-      <section class="card"><h2>Thêm tài khoản</h2><form class="form" id="accform"><label class="f">Tên gợi nhớ<input name="name" maxlength="60" required placeholder="Ví dụ: Facebook Mai"></label><div class="foot"><button class="main" ${D.status.accounts.length >= 3 ? 'disabled' : ''}>Thêm và đăng nhập</button></div></form>
-      <p>Cửa sổ Facebook mở trên máy tính chạy phần mềm. Hãy đăng nhập tại đó trong 10 phút. Phần mềm không lưu mật khẩu.</p><p>${online()}</p></section></div>`,
+    acc: () => `<div class="page p-two"><section class="card"><h2>Tài khoản Facebook ${D.status.accounts.length}/3</h2><div class="scroll">${D.status.accounts.map(a => `<div class="item" style="flex-wrap:wrap"><span class="t"><b>${esc(a.name)}</b>${tag(ACC[a.status])}<span class="hint">${esc({ login: 'Cửa sổ Facebook sẽ mở trên máy tính.', scan: 'Đang quét nhóm...', logout: 'Đang đăng xuất...', delete: 'Đang xoá khỏi máy tính...' }[a.command] || a.note)}</span>${a.host === 'ext' ? `<span class="hint">${a.online ? 'Chạy bằng Chrome, đang kết nối' : 'Chrome chưa mở, chưa đăng được'}</span>` : ''}</span>
+      <span>${a.host === 'ext' ? (a.status === 'active' ? '' : cmd(a, 'login', 'Kiểm tra lại')) + ' ' + cmd(a, 'delete', 'Ngắt kết nối') : a.status === 'active' ? cmd(a, 'logout', 'Đăng xuất') + ' ' + cmd(a, 'delete', 'Xoá') : cmd(a, 'login', 'Đăng nhập') + ' ' + cmd(a, 'delete', 'Xoá')}</span></div>`).join('') || '<p class="empty">Chưa có tài khoản nào.</p>'}</div></section>
+      <section class="card"><div class="scroll form"><h2>Dùng Facebook đang mở trên Chrome này</h2>${browserBox()}
+      <details><summary>Cách khác: đăng nhập trong cửa sổ riêng</summary><form class="form" id="accform" style="margin-top:10px"><label class="f">Tên gợi nhớ<input name="name" maxlength="60" required></label><p>Cửa sổ Facebook mở trên máy tính chạy phần mềm. Hãy đăng nhập tại đó trong 10 phút. Phần mềm không lưu mật khẩu.</p><div class="foot"><button ${full()}>Mở cửa sổ đăng nhập</button></div></form></details></div></section></div>`,
 
     cal: () => `<div class="page p-two"><section class="card"><h2>Lịch đăng</h2><div class="scroll">${D.schedules.map(l => `<div class="item"><input type="checkbox" data-sched="${esc(l.id)}" aria-label="Bật lịch ${esc(l.name)}" ${l.enabled ? 'checked' : ''}><span class="t"><b>${esc(l.time)} · ${esc(l.name)}</b><span class="hint">${esc(l.date ? 'Một lần, ngày ' + l.date.split('-').reverse().join('/') : l.days.split(',').length === 7 ? 'Hằng ngày' : l.days.split(',').map(d => DAYS[d]).join(', '))} · ${esc(l.owner)}</span></span><button class="link" data-do="delsched" data-id="${esc(l.id)}">Xoá</button></div>`).join('') || '<p class="empty">Chưa có lịch nào.</p>'}</div></section>
       <section class="card"><h2>Thêm lịch</h2><form class="form" id="schedform"><div class="cols"><label class="f">Tên lịch<input name="name" maxlength="80" required value="Đăng buổi sáng"></label><label class="f">Giờ đăng<input type="time" name="time" required value="08:30"></label></div>
@@ -162,7 +163,25 @@
       <label class="f">Phong cách viết<textarea name="aiStyle" rows="3" placeholder="Ví dụ: ngắn gọn, thân thiện">${esc(s.aiStyle)}</textarea></label></div><div class="foot"><button class="main">Lưu cài đặt</button></div></section></form>`; },
   };
   const cmd = (a, c, t) => `<button data-do="cmd" data-cmd="${c}" data-id="${esc(a.id)}" ${a.command && !(a.command === 'login' && c === 'delete') ? 'disabled' : ''}>${t}</button>`;
-  const online = () => D.status.workerOnline ? 'Máy tính chạy phần mềm: đang kết nối.' : 'Máy tính chạy phần mềm: chưa kết nối. Hãy bật máy.';
+  const full = () => D.status.accounts.length >= 3 ? 'disabled' : '';
+  /* Tiện ích Chrome: trao đổi qua cầu nối cau-noi.js mà tiện ích gắn vào trang này. */
+  let extId = null;
+  const hasExt = () => !!document.documentElement.dataset.mhaExt;
+  function ext(type, data = {}, ms = 60000) {
+    return new Promise((ok, no) => {
+      const n = crypto.randomUUID(), end = setTimeout(() => { removeEventListener('message', on); no(new Error('Tiện ích Chrome không trả lời. Hãy tải lại trang.')); }, ms);
+      const on = e => { if (e.source !== window || e.data?.mhaReply !== n) return; clearTimeout(end); removeEventListener('message', on); e.data.error ? no(new Error(e.data.error)) : ok(e.data.data); };
+      addEventListener('message', on);
+      postMessage({ mha: n, type, data }, location.origin);
+    });
+  }
+  function browserBox() {
+    if (!hasExt()) return `<ol class="steps"><li><a href="tien-ich.zip" download>Tải tiện ích</a> và giải nén vào thư mục cố định.</li><li>Mở <b>chrome://extensions</b>, bật <b>Chế độ dành cho nhà phát triển</b>.</li><li>Bấm <b>Tải tiện ích đã giải nén</b>, chọn thư mục vừa giải nén.</li><li>Tải lại trang này.</li></ol><p>Chỉ làm trên Chrome máy tính đang đăng nhập Facebook.</p>`;
+    const a = D.status.accounts.find(x => x.id === extId);
+    if (a) return `<p>Chrome này đã kết nối với <b>${esc(a.name)}</b>.</p><p>Muốn thêm Facebook khác: tạo hồ sơ Chrome mới, đăng nhập Facebook đó và cài tiện ích tương tự.</p>`;
+    return `<form class="form" id="extform"><label class="f">Tên gợi nhớ<input name="name" maxlength="60" required placeholder="Ví dụ: Facebook Mai"></label><p>Giữ Chrome mở khi đăng bài. Mỗi bài sẽ mở một cửa sổ nhỏ rồi tự đóng.</p><div class="foot"><button class="main" ${full()}>Kết nối Facebook này</button></div></form>`;
+  }
+  const online = () => D.status.workerOnline ? 'Nơi chạy: đang kết nối.' : 'Nơi chạy: chưa kết nối. Hãy bật máy tính và mở Chrome.';
   const members = g => g.accounts === '*' ? 'Tất cả tài khoản' : g.accounts.split(',').map(i => D.status.accounts.find(a => a.id === i)?.name).filter(Boolean).join(', ') || 'Chưa gán tài khoản';
 
   function live() {
@@ -251,8 +270,8 @@
     delgroups: async b => { const ids = $$('.mark:checked').map(x => x.value); if (!ids.length) return toast('Hãy đánh dấu nhóm cần xoá.'); if (await ask('Xoá nhóm', `Xoá ${ids.length} nhóm khỏi danh sách.`, 'Xoá nhóm')) act(b, async () => { await api('deleteGroups', { ids }); await reload(); }, 'Đã xoá nhóm.'); },
     cmd: async b => {
       const { cmd: c, id } = b.dataset;
-      if ((c === 'logout' || c === 'delete') && !await ask(c === 'logout' ? 'Đăng xuất Facebook' : 'Xoá tài khoản', 'Phiên đăng nhập Facebook trên máy tính sẽ bị xoá.', c === 'logout' ? 'Đăng xuất' : 'Xoá')) return;
-      act(b, async () => { await api('accountCommand', { id, command: c }); D.status = await api('status'); render(); }, c === 'login' ? 'Hãy đăng nhập trong cửa sổ vừa mở trên máy tính.' : 'Đã gửi lệnh tới máy tính.');
+      if ((c === 'logout' || c === 'delete') && !await ask(c === 'logout' ? 'Đăng xuất Facebook' : 'Xoá tài khoản', D.status.accounts.find(a => a.id === id)?.host === 'ext' ? 'Phần mềm ngừng dùng tài khoản này. Facebook trên Chrome vẫn đăng nhập.' : 'Phiên đăng nhập Facebook trên máy tính sẽ bị xoá.', c === 'logout' ? 'Đăng xuất' : 'Xoá')) return;
+      act(b, async () => { await api('accountCommand', { id, command: c }); D.status = await api('status'); render(); }, c === 'login' ? 'Hãy xem cửa sổ Facebook mở trên máy tính.' : 'Đã gửi lệnh tới máy tính.');
     },
     delsched: async b => { if (await ask('Xoá lịch', 'Lịch này sẽ không chạy nữa.', 'Xoá lịch')) act(b, async () => { await api('deleteSchedule', { id: b.dataset.id }); await reload(); }); },
     deluser: async b => { if (await ask('Xoá người dùng', b.dataset.id + ' sẽ bị đăng xuất ngay.', 'Xoá')) act(b, async () => { await api('removeUser', { email: b.dataset.id }); await reload(); }); },
@@ -269,10 +288,22 @@
     setform: f => ({ action: 'saveSettings', data: { settings: Object.fromEntries(f) }, done: 'Đã lưu cài đặt.' }),
   };
   document.addEventListener('submit', e => {
+    if (e.target.id === 'extform') {
+      e.preventDefault();
+      const name = new FormData(e.target).get('name');
+      act(e.submitter, async () => {
+        toast('Đang kiểm tra Facebook trên Chrome này...');
+        const { uid } = await ext('probe');
+        const link = await api('addBrowserAccount', { name, uid });
+        await ext('link', { ...link, apiUrl: new URL(CFG.API_URL, location.href).href });
+        extId = link.id; await reload();
+      }, 'Đã kết nối. Có thể đăng bài ngay.');
+      return;
+    }
     const f = FORM[e.target.id]; if (!f) return;
     e.preventDefault();
     const q = f(new FormData(e.target));
-    act($('button.main', e.target), async () => { const r = await api(q.action, q.data); q.after?.(r); await reload(); toast(typeof q.done === 'function' ? q.done(r) : q.done); });
+    act(e.submitter, async () => { const r = await api(q.action, q.data); q.after?.(r); await reload(); toast(typeof q.done === 'function' ? q.done(r) : q.done); });
   });
   document.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b || b.disabled || modal.contains(b)) return;

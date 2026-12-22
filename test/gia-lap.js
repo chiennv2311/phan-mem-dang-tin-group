@@ -73,7 +73,7 @@ export function server(be, port = 0) {
     const html = (h, head = {}) => { r.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...head }); r.end(h); };
     if (u.pathname === '/api') { r.setHeader('content-type', 'application/json'); return r.end(JSON.stringify(be.call(JSON.parse(body)))); }
     if (u.pathname === '/fbpost') { posts.push({ ...JSON.parse(body), uid: /c_user=(\w+)/.exec(q.headers.cookie)?.[1], at: Date.now() }); return r.end(); }
-    if (u.pathname === '/fb/') return html('Facebook', { 'set-cookie': ['c_user=' + (1000 + Math.floor(Math.random() * 9e6)) + '; Max-Age=99999; Path=/', 'xs=1; Max-Age=99999; Path=/'] });
+    if (u.pathname === '/fb/') return html('Facebook', { 'set-cookie': ['c_user=' + (/c_user=(\w+)/.exec(q.headers.cookie)?.[1] || 1000 + Math.floor(Math.random() * 9e6)) + '; Max-Age=99999; Path=/', 'xs=1; Max-Age=99999; Path=/'] });
     if (u.pathname === '/fb/groups/joins/') return html('<a href="/fb/groups/111/">Nhà đất Cầu Giấy</a><a href="/fb/groups/222/?x=1">=HYPERLINK("x")</a><a href="/fb/groups/feed/">Bảng tin</a><a href="/fb/groups/111/posts/9">bài</a>');
     if (u.pathname.startsWith('/fb/groups/')) return html(FB(u.pathname.split('/')[3]));
     if (u.pathname === '/config.js') return r.end(fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8').replace(/API_URL: '[^']*'/, "API_URL: '/api'"));
