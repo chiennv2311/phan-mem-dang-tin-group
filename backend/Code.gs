@@ -4,7 +4,7 @@
  */
 const CLIENT_ID = '1045186964567-ld7t6k9vhq4qe8tmbr51baq4uodn5tl2.apps.googleusercontent.com';
 const TZ = 'Asia/Ho_Chi_Minh';
-const MAX_ACCOUNTS = 3, MAX_TEMPLATES = 3, MAX_IMAGES = 10, MIN_DELAY = 30;
+const MAX_ACCOUNTS = 10, MAX_IMAGES = 10, MIN_DELAY = 30;
 const PW_MIN = 8, PW_TRIES = 5, PW_WAIT_MIN = 15;
 const DAY_MAX = 300, DAY_DEFAULT = 100; // số bài đăng mỗi ngày, cộng tất cả tài khoản Facebook
 const REST_MIN = [30, 60, 120, 240], MAX_REPEAT = 10; // phút nghỉ giữa hai lượt, số lần lặp tối đa
@@ -333,7 +333,6 @@ const USER = {
     if (content.length > 8000) fail_('Nội dung dài quá 8.000 ký tự.');
     const patch = { name: name.slice(0, 100), content: content, updatedBy: me, updatedAt: now_() };
     if (q.id) { save_('TinMau', one_('TinMau', q.id, 'tin mẫu'), patch); return { id: q.id }; }
-    if (rows_('TinMau').length >= MAX_TEMPLATES) fail_('Tối đa ' + MAX_TEMPLATES + ' tin mẫu.');
     const id = id_('tm_');
     add_('TinMau', [Object.assign({ id: id, selected: 'true' }, patch)]);
     return { id: id };
@@ -536,7 +535,7 @@ function draftNew_(me) {
   shuffle_(c.groups).forEach(g => {
     const can = c.accounts.filter(a => memberOf_(g, a)), ready = can.filter(online_);
     if (!can.length) return;
-    const p = pick_(g.id, ready.length ? ready : can, c.templates, history);
+    const p = pick_(ready.length ? ready : can, c.templates, history);
     const d = { id: id_('n_'), status: 'writing', time: now_(), groupId: g.id, groupName: g.name, groupUrl: g.url, accountId: p.account.id, accountName: p.account.name, templateId: p.template.id, templateName: p.template.name, content: '', ai: 'false', note: '', owner: me };
     out.push(d);
     history.push(Object.assign({}, d, { status: 'success' }));
@@ -567,14 +566,15 @@ function nextRound_(st, run) {
 }
 
 /** Chọn tài khoản lâu chưa dùng nhất và tin mẫu lâu chưa xuất hiện nhất trong đúng nhóm đó. */
-function pick_(groupId, accounts, templates, history) {
-  const used = history.filter(r => ['success', 'pending', 'failed', 'posting'].indexOf(r.status) >= 0);
-  const last = test => { for (let i = used.length - 1; i >= 0; i--) if (test(used[i])) return i; return -1; };
-  const best = (list, score) => list.map(x => ({ x: x, s: score(x) })).sort((a, b) => a.s[0] - b.s[0] || a.s[1] - b.s[1])[0].x;
-  return {
-    account: best(accounts, a => [last(r => r.accountId === a.id), 0]),
-    template: best(templates, t => [last(r => r.templateId === t.id && r.groupId === groupId), last(r => r.templateId === t.id)]),
-  };
+/** Tài khoản lâu chưa dùng nhất; tin mẫu ngẫu nhiên trong các tin đã chọn. */
+function pick_(accounts, templates, history) {
+  let account = accounts[0], old = Infinity;
+  accounts.forEach(a => {
+    let i = history.length - 1;
+    while (i >= 0 && !(history[i].accountId === a.id && ['success', 'pending', 'failed', 'posting'].indexOf(history[i].status) >= 0)) i--;
+    if (i < old) { old = i; account = a; }
+  });
+  return { account: account, template: templates[Math.floor(Math.random() * templates.length)] };
 }
 function shuffle_(l) { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)), x = l[i]; l[i] = l[j]; l[j] = x; } return l; }
 const memberOf_ = (g, a) => g.accounts === '*' || String(g.accounts).split(',').indexOf(a.id) >= 0;
@@ -615,7 +615,7 @@ function reserve_(who) {
     }
     const ready = can.filter(online_);
     if (!ready.length) { waiting = true; continue; } // máy hoặc Chrome giữ tài khoản này đang tắt: để dành
-    const p = pick_(r.groupId, ready, templates, list);
+    const p = pick_(ready, templates, list);
     if (!isMine(p.account)) return { wait: 5000 }; // tới lượt tài khoản ở nơi khác
     save_('BaiDang', r, { status: 'posting', time: now_(), accountId: p.account.id, accountName: p.account.name, templateId: p.template.id, templateName: p.template.name });
     return { row: r, template: p.template, recent: list.filter(x => x.templateId === p.template.id && x.content).slice(-3).map(x => x.content) };

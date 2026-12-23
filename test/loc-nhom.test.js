@@ -32,6 +32,13 @@ test('danh sách nhóm theo tài khoản đang chọn', { timeout: 60000 }, asyn
     await acc('Mai'); await acc('Phương'); await pg.getByText('Hãy tích chọn tài khoản').waitFor(); assert.equal(await gc(), '0/0'); await saved();
     await pg.locator('nav').getByRole('button', { name: 'Nhóm', exact: true }).click(); await pg.getByText('Danh sách nhóm (6)').waitFor();
     await pg.locator('nav').getByRole('button', { name: 'Đăng bài' }).click(); await acc('Phương'); await pg.click('[data-do=all]');
+    // Nhiều tin mẫu: danh sách cuộn trong khung, chọn hoặc bỏ chọn tất cả được
+    for (let i = 1; i <= 25; i++) await pg.evaluate(async i => fetch(MHA_CONFIG.API_URL, { method: 'POST', body: JSON.stringify({ action: 'saveTemplate', token: localStorage.mha_session || localStorage.mha_auto_session, name: 'Cho thuê căn hộ số ' + i, content: 'Giá 7,5 triệu' }) }), i);
+    await pg.waitForTimeout(900); await pg.reload(); await pg.locator('#tpls').waitFor(); const tich = () => pg.locator('#tpls input:checked').count(); assert.equal(await tich(), 26); await pg.click('[data-do=noneTpl]'); assert.equal(await tich(), 0); await pg.click('[data-do=allTpl]'); assert.equal(await tich(), 26); await pg.waitForTimeout(900);
+    if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, 'dt-post.png') });
+    await pg.locator('nav').getByRole('button', { name: 'Tin mẫu', exact: true }).click(); await pg.getByText('Tin mẫu (26)').waitFor(); assert.ok(await pg.locator('.pick.add').isEnabled()); assert.ok((await pg.locator('.pick.add').boundingBox()).y < 768); assert.ok(await pg.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+    if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, 'dt-tin.png') });
+    await pg.locator('nav').getByRole('button', { name: 'Đăng bài', exact: true }).click();
     // Cài đặt lặp lại: hai lựa chọn sau chỉ bật khi tích lựa chọn đầu; trang duyệt nói rõ sẽ lặp thế nào
     const muc = t => pg.locator('nav').getByRole('button', { name: t, exact: true }).click(), rest = pg.locator('[name=repeatRest]'), times = pg.locator('[name=repeatTimes]');
     await muc('Cài đặt'); assert.ok(await rest.isDisabled() && await times.isDisabled());

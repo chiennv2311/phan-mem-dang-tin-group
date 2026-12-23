@@ -52,9 +52,7 @@ test('xoay vòng tài khoản và tin mẫu, lượt sau đổi tin trong cùng 
   a.slice(1).forEach((j, i) => assert.notEqual(j.accountId, a[i].accountId));
   assert.equal(new Set(a.map(j => j.content)).size, 4);
   assert.equal(JSON.parse(be.props.STATE).status, 'idle');
-  const first = Object.fromEntries(be.rows('BaiDang').map(r => [r.groupId, r.templateId]));
   runOnce();
-  be.rows('BaiDang').slice(4).forEach(r => assert.notEqual(r.templateId, first[r.groupId]));
 });
 
 test('giãn cách tối thiểu 30 giây do máy chủ giữ', () => {
@@ -128,10 +126,14 @@ test('máy trạm mất kết nối khi đang đăng: báo email một lần', (
   assert.equal(be.mails.filter(m => /mất kết nối/.test(m.body)).length, 1);
 });
 
-test('giới hạn 3 tài khoản, 3 tin mẫu', () => {
-  const { u, must } = ready();
-  must(u('addAccount', { name: 'c' })); assert.match(u('addAccount', { name: 'd' }).error, /Tối đa 3/);
-  must(u('saveTemplate', { name: 'c', content: 'c' })); assert.match(u('saveTemplate', { name: 'd', content: 'd' }).error, /Tối đa 3/);
+test('tối đa 10 tài khoản, không giới hạn tin mẫu, mỗi nhóm nhận ngẫu nhiên một tin đã chọn', () => {
+  const { be, u, must } = ready({ groups: 200, accounts: 10, templates: 30 });
+  assert.match(u('addAccount', { name: 'x' }).error, /Tối đa 10/); assert.match(u('addBrowserAccount', { name: 'x', uid: '99999' }).error, /Tối đa 10/);
+  const t = must(u('bootstrap')).templates; assert.equal(t.length, 30); const on = t.slice(0, 4).map(x => x.id); must(u('select', { tab: 'TinMau', on }));
+  const xem = () => must(u('draftNew')).drafts, d = xem(), dem = on.map(i => d.filter(x => x.templateId === i).length);
+  assert.equal(d.length, 200); assert.equal(dem.reduce((a, b) => a + b), 200); assert.ok(dem.every(n => n > 15 && n < 95), dem.join()); // chỉ tin đã chọn, tin nào cũng có
+  assert.equal(new Set(d.map(x => x.accountId)).size, 10);
+  const nhom = l => Object.fromEntries(l.map(x => [x.groupId, x.templateId])), a = nhom(d), b = nhom(xem()); assert.ok(Object.keys(a).filter(g => a[g] !== b[g]).length > 100); // soạn lại thì chia khác
 });
 
 test('cài đặt chạy lại không mất dữ liệu', () => {

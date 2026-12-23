@@ -70,6 +70,7 @@ main { min-height: 0; padding: 14px; overflow: hidden; }
 .item .t > * { display: block; overflow-wrap: anywhere; }
 label.item { cursor: pointer; }
 .pick { width: 100%; text-align: left; white-space: normal; margin-bottom: 8px; }
+.pick.add { margin: 10px 0 0; }
 .pick[aria-current=true] { background: var(--c1); border: 2px solid var(--c3); font-weight: bold; }
 .tag { display: inline-block !important; width: max-content; border-radius: 6px; padding: 1px 8px; background: var(--c1); white-space: nowrap; }
 .tag.bad { background: var(--c4); color: #fff; }

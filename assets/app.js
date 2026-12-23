@@ -143,7 +143,7 @@
   const VIEW = {
     post: () => `<div class="page p-post"><section class="card ctrl" id="ctrl"></section>
       <div class="side"><section class="card"><h2>Tài khoản</h2><div class="scroll" id="accs">${pickList('TaiKhoanFB')}</div></section>
-      <section class="card"><h2>Tin mẫu</h2><div class="scroll">${pickList('TinMau')}</div></section></div>
+      <section class="card"><div class="head"><h2>Tin mẫu</h2><button class="link" data-do="allTpl">Chọn tất cả</button><button class="link" data-do="noneTpl">Bỏ chọn</button></div><p class="hint">Mỗi nhóm nhận ngẫu nhiên một trong các tin đã chọn.</p><div class="scroll" id="tpls">${pickList('TinMau')}</div></section></div>
       <section class="card"><div class="head"><h2>Nhóm <span id="gc">${count()}</span></h2><button class="link" data-do="all">Chọn tất cả</button><button class="link" data-do="none">Bỏ chọn</button></div>
         <input type="search" id="find" placeholder="Tìm nhóm" aria-label="Tìm nhóm" value="${esc(filter)}"><div class="scroll" id="groups">${pickList('Nhom', match)}</div></section>
       <section class="card recent"><h2>Vừa đăng</h2><div class="scroll" id="recent"></div></section></div>`,
@@ -159,8 +159,8 @@
       const t = D.templates.find(x => x.id === tplId) || (tplId === 'new' ? null : D.templates[0]);
       tplId = t ? t.id : 'new';
       const v = draft || t || { name: '', content: '' };
-      return `<div class="page p-tpl"><section class="card"><h2>Tin mẫu ${D.templates.length}/3</h2><div>${D.templates.map(x => `<button class="pick" data-tpl="${esc(x.id)}" aria-current="${x.id === tplId}">${esc(x.name)}</button>`).join('')}
-        <button class="pick" data-tpl="new" aria-current="${tplId === 'new'}" ${D.templates.length >= 3 ? 'disabled' : ''}>+ Thêm tin</button></div></section>
+      return `<div class="page p-tpl"><section class="card"><h2>Tin mẫu (${D.templates.length})</h2><div class="scroll">${D.templates.map(x => `<button class="pick" data-tpl="${esc(x.id)}" aria-current="${x.id === tplId}">${esc(x.name)}</button>`).join('')}</div>
+        <button class="pick add" data-tpl="new" aria-current="${tplId === 'new'}">+ Thêm tin</button></section>
         <section class="card"><form class="edit" id="tplform"><label class="f">Tên tin<input name="name" maxlength="100" required value="${esc(v.name)}"></label>
         <label class="f body">Nội dung <span class="hint">AI viết lại từ bản này và giữ nguyên số liệu. Có thể dùng {ten} và {hotline}.</span><textarea name="content" maxlength="8000" required>${esc(v.content)}</textarea></label>
         ${t ? `<div class="imgs">${t.images.map(i => `<figure><img src="${esc(i.thumb)}" alt="${esc(i.name)}"><button type="button" data-do="delimg" data-id="${esc(i.id)}" aria-label="Xoá ảnh ${esc(i.name)}">✕</button></figure>`).join('') || '<span>Chưa có ảnh.</span>'}</div>` : '<p>Lưu tin trước, sau đó thêm ảnh.</p>'}
@@ -177,7 +177,7 @@
       <label class="f">Tài khoản là thành viên<select name="accountId"><option value="">Tất cả tài khoản</option>${D.status.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label><div class="foot"><button class="main">Thêm nhóm</button></div></form>
       <h2>Quét nhóm đã tham gia</h2><div>${D.status.accounts.map(a => `<div class="item"><span class="t"><span>${esc(a.name)}</span><span class="hint">${esc(a.command === 'scan' ? 'Đang quét trên máy tính...' : a.note)}</span></span><button data-do="cmd" data-cmd="scan" data-id="${esc(a.id)}" ${a.status !== 'active' || a.command ? 'disabled' : ''}>Quét nhóm</button></div>`).join('') || '<p class="empty">Hãy thêm tài khoản Facebook trước.</p>'}</div></section></div>`,
 
-    acc: () => `<div class="page p-two"><section class="card"><h2>Tài khoản Facebook ${D.status.accounts.length}/3</h2><div class="scroll">${D.status.accounts.map(a => `<div class="item" style="flex-wrap:wrap"><span class="t"><b>${esc(a.name)}</b>${tag(ACC[a.status])}<span class="hint">${esc({ login: 'Cửa sổ Facebook sẽ mở trên máy tính.', scan: 'Đang quét nhóm...', logout: 'Đang đăng xuất...', delete: 'Đang xoá khỏi máy tính...' }[a.command] || a.note)}</span>${a.host === 'ext' ? `<span class="hint">${a.online ? 'Chạy bằng Chrome, đang kết nối' : 'Chrome chưa mở, chưa đăng được'}</span>` : ''}</span>
+    acc: () => `<div class="page p-two"><section class="card"><h2>Tài khoản Facebook ${D.status.accounts.length}/10</h2><div class="scroll">${D.status.accounts.map(a => `<div class="item" style="flex-wrap:wrap"><span class="t"><b>${esc(a.name)}</b>${tag(ACC[a.status])}<span class="hint">${esc({ login: 'Cửa sổ Facebook sẽ mở trên máy tính.', scan: 'Đang quét nhóm...', logout: 'Đang đăng xuất...', delete: 'Đang xoá khỏi máy tính...' }[a.command] || a.note)}</span>${a.host === 'ext' ? `<span class="hint">${a.online ? 'Chạy bằng Chrome, đang kết nối' : 'Chrome chưa mở, chưa đăng được'}</span>` : ''}</span>
       <span>${a.host === 'ext' ? (a.status === 'active' ? '' : cmd(a, 'login', 'Kiểm tra lại')) + ' ' + cmd(a, 'delete', 'Ngắt kết nối') : a.status === 'active' ? cmd(a, 'logout', 'Đăng xuất') + ' ' + cmd(a, 'delete', 'Xoá') : cmd(a, 'login', 'Đăng nhập') + ' ' + cmd(a, 'delete', 'Xoá')}</span></div>`).join('') || '<p class="empty">Chưa có tài khoản nào.</p>'}</div></section>
       <section class="card"><div class="scroll form"><h2>Dùng Facebook đang mở trên Chrome này</h2>${browserBox()}
       <details><summary>Cách khác: đăng nhập trong cửa sổ riêng</summary><form class="form" id="accform" style="margin-top:10px"><label class="f">Tên gợi nhớ<input name="name" maxlength="60" required></label><p>Cửa sổ Facebook mở trên máy tính chạy phần mềm. Hãy đăng nhập tại đó trong 10 phút. Phần mềm không lưu mật khẩu.</p><div class="foot"><button ${full()}>Mở cửa sổ đăng nhập</button></div></form></details></div></section></div>`,
@@ -226,7 +226,7 @@
     }, wait ? 'Đã duyệt. Bài sẽ đăng vào lịch gần nhất của anh/chị.' : 'Đã bắt đầu. Giữ máy tính và Chrome luôn mở.');
   }
   const cmd = (a, c, t) => `<button data-do="cmd" data-cmd="${c}" data-id="${esc(a.id)}" ${a.command && !(a.command === 'login' && c === 'delete') ? 'disabled' : ''}>${t}</button>`;
-  const full = () => D.status.accounts.length >= 3 ? 'disabled' : '';
+  const full = () => D.status.accounts.length >= 10 ? 'disabled' : '';
   /* Tiện ích Chrome: trao đổi qua cầu nối cau-noi.js mà tiện ích gắn vào trang này. */
   const EXT_VERSION = '1.2.0'; // phải trùng extension/manifest.json
   let extId = null;
@@ -322,6 +322,7 @@
 
   /* ---- Nút bấm ---- */
   const DO = {
+    allTpl: () => pickTpl(true), noneTpl: () => pickTpl(false),
     logout: async b => { if (await ask('Đăng xuất', 'Bài đang đăng vẫn tiếp tục chạy trên máy tính.', 'Đăng xuất')) { await act(b, () => api('logout')); signOut(); } },
     more: () => box('Mục khác', `<div style="margin:12px 0">${Object.keys(PAGES).filter(k => !MAINS.includes(k)).map(k => `<button class="pick" data-page="${k}">${PAGES[k]}</button>`).join('')}</div>`, [['Đóng']]),
     start: async b => {
@@ -353,6 +354,7 @@
     deluser: async b => { if (await ask('Xoá người dùng', b.dataset.id + ' sẽ bị đăng xuất ngay.', 'Xoá')) act(b, async () => { await api('removeUser', { email: b.dataset.id }); await reload(); }); },
   };
   const run = (b, a, msg) => act(b, async () => { await api(a); D.status = await api('status'); if (page === 'post') live(); }, msg);
+  function pickTpl(on) { D.templates.forEach(t => { t.selected = on; }); $('#tpls').innerHTML = pickList('TinMau'); markDirty('TinMau'); }
   function pickAll(on) { D.groups.filter(match).forEach(g => { g.selected = on; }); showGroups(); markDirty('Nhom'); }
 
   const FORM = {
