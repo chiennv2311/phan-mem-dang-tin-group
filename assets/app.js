@@ -31,7 +31,9 @@
     if (btn) btn.disabled = true;
     try { await fn(); if (done) toast(done); return true; } catch (e) { toast(e.message); return false; } finally { if (btn?.isConnected) btn.disabled = false; }
   }
-  async function reload() { D = await api('bootstrap'); render(); }
+  /** Apps Script bản cũ chưa có bước duyệt: vẫn chạy như trước và nhắc cập nhật. */
+  async function load() { const d = await api('bootstrap'); d.old = !d.drafts; d.drafts ||= []; return d; }
+  async function reload() { D = await load(); render(); }
   function signOut(msg = '') { token = null; D = null; localStorage.removeItem(KEY); clearTimeout(timer); modal.close(); login(msg); }
 
   /* ---- Đăng nhập ---- */
@@ -59,7 +61,7 @@
   }
   async function open() {
     app.innerHTML = '<p class="boot">Đang tải dữ liệu...</p>';
-    try { D = await api('bootstrap'); } catch (e) {
+    try { D = await load(); } catch (e) {
       if (token) { app.innerHTML = `<div class="boot"><p>${esc(e.message)}</p><br><button class="main" id="again">Thử lại</button></div>`; $('#again').onclick = open; }
       return;
     }
@@ -122,6 +124,13 @@
         <input type="search" id="find" placeholder="Tìm nhóm" aria-label="Tìm nhóm" value="${esc(filter)}"><div class="scroll" id="groups">${pickList('Nhom', match)}</div></section>
       <section class="card recent"><h2>Vừa đăng</h2><div class="scroll" id="recent"></div></section></div>`,
 
+    review: () => {
+      const l = D.drafts, done = l.filter(d => d.status !== 'writing').length, wait = l.length && l.every(d => d.status === 'approved');
+      return `<div class="page p-review"><section class="card"><div class="head"><h2>${wait ? 'Đã duyệt, chờ lịch' : 'Duyệt bài trước khi đăng'} (${l.length})</h2><button data-do="discard">Huỷ tất cả</button><button data-do="approveWait" ${done < l.length || !l.length || wait ? 'disabled' : ''}>Duyệt, chờ lịch</button><button class="main" data-do="approve" ${done < l.length || !l.length ? 'disabled' : ''}>Duyệt ${l.length} bài và đăng</button></div>
+        <p id="prog">${done < l.length ? `AI đang viết ${done}/${l.length} bài...` : 'Phần mềm chỉ đăng đúng nội dung và đúng nhóm hiển thị dưới đây. Có thể sửa hoặc bỏ từng bài.'}</p>
+        <div class="scroll drafts">${l.map(draftCard).join('') || '<p class="empty">Không còn bài nào.</p>'}</div></section></div>`;
+    },
+
     tpl: () => {
       const t = D.templates.find(x => x.id === tplId) || (tplId === 'new' ? null : D.templates[0]);
       tplId = t ? t.id : 'new';
@@ -152,7 +161,7 @@
     cal: () => `<div class="page p-two"><section class="card"><h2>Lịch đăng</h2><div class="scroll">${D.schedules.map(l => `<div class="item"><input type="checkbox" data-sched="${esc(l.id)}" aria-label="Bật lịch ${esc(l.name)}" ${l.enabled ? 'checked' : ''}><span class="t"><b>${esc(l.time)} · ${esc(l.name)}</b><span class="hint">${esc(l.date ? 'Một lần, ngày ' + l.date.split('-').reverse().join('/') : l.days.split(',').length === 7 ? 'Hằng ngày' : l.days.split(',').map(d => DAYS[d]).join(', '))} · ${esc(l.owner)}</span></span><button class="link" data-do="delsched" data-id="${esc(l.id)}">Xoá</button></div>`).join('') || '<p class="empty">Chưa có lịch nào.</p>'}</div></section>
       <section class="card"><h2>Thêm lịch</h2><form class="form" id="schedform"><div class="cols"><label class="f">Tên lịch<input name="name" maxlength="80" required value="Đăng buổi sáng"></label><label class="f">Giờ đăng<input type="time" name="time" required value="08:30"></label></div>
       <div><b>Lặp lại vào</b><div class="days" style="margin-top:6px">${DAYS.slice(1).map((d, i) => `<label><input type="checkbox" name="days" value="${i + 1}" checked>${d}</label>`).join('')}</div></div>
-      <label class="f">Hoặc chạy một lần vào ngày <span class="hint">(bỏ chọn hết các thứ ở trên)</span><input type="date" name="date"></label><p>Đến giờ, phần mềm dùng tài khoản, tin mẫu và nhóm đang chọn ở mục Đăng bài.</p><div class="foot"><button class="main">Lưu lịch</button></div></form></section></div>`,
+      <label class="f">Hoặc chạy một lần vào ngày <span class="hint">(bỏ chọn hết các thứ ở trên)</span><input type="date" name="date"></label><p>Đến giờ, phần mềm đăng các bài anh/chị đã bấm <b>Duyệt, chờ lịch</b>. Mỗi lượt duyệt dùng cho một lần chạy. Chưa duyệt thì phần mềm gửi email nhắc và không đăng bằng tiện ích Chrome.</p><div class="foot"><button class="main">Lưu lịch</button></div></form></section></div>`,
 
     user: () => `<div class="page p-two"><section class="card"><h2>Người dùng (${D.users.length})</h2><div class="scroll">${D.users.map(u => `<div class="item"><span class="t"><b>${esc(u.email)}</b><span class="hint">${esc(u.name)} ${u.lastLogin ? '· Đăng nhập ' + esc(when(u.lastLogin)) : '· Chưa đăng nhập'}</span></span>${u.email === D.me ? tag(['Đang dùng', '']) : `<button class="link" data-do="deluser" data-id="${esc(u.email)}">Xoá</button>`}</div>`).join('')}</div></section>
       <section class="card"><h2>Cấp quyền cho Gmail mới</h2><form class="form" id="userform"><label class="f">Email<input type="email" name="email" required></label><label class="f">Tên<input name="name" maxlength="80"></label><p>Mọi người dùng đều có quyền quản trị.</p><div class="foot"><button class="main">Thêm người dùng</button></div></form></section></div>`,
@@ -162,10 +171,36 @@
       <section class="card"><h2>AI viết nội dung</h2><div class="scroll form"><label class="f">Gemini API key<input name="apiKey" type="password" autocomplete="off" placeholder="${s.hasKey ? 'Đã lưu. Chỉ nhập khi muốn đổi' : 'Chưa có'}"></label><label class="f">Model<input name="model" value="${esc(s.model)}"></label>
       <label class="f">Phong cách viết<textarea name="aiStyle" rows="3" placeholder="Ví dụ: ngắn gọn, thân thiện">${esc(s.aiStyle)}</textarea></label></div><div class="foot"><button class="main">Lưu cài đặt</button></div></section></form>`; },
   };
+  const draftCard = d => {
+    const t = D.templates.find(x => x.id === d.templateId);
+    return `<article class="draft" data-draft="${esc(d.id)}"><div class="head"><a href="${esc(d.groupUrl)}" target="_blank" rel="noopener">${esc(d.groupName)}</a><button class="link" data-do="dropDraft" data-id="${esc(d.id)}">Bỏ bài này</button></div><p class="hint">${esc(d.accountName)} · ${esc(d.templateName)}${d.note ? ' · ' + esc(d.note) : ''}</p>
+      <textarea rows="7" maxlength="8000" aria-label="Nội dung đăng nhóm ${esc(d.groupName)}" ${d.status === 'writing' ? 'disabled' : ''}>${esc(d.status === 'writing' ? 'AI đang viết...' : d.content)}</textarea>${t?.images.length ? `<div class="imgs">${t.images.map(i => `<img src="${esc(i.thumb)}" alt="${esc(i.name)}">`).join('')}</div>` : ''}</article>`;
+  };
+  /** Viết lần lượt, 3 bài một lúc; bài nào xong hiện ngay bài đó. */
+  async function writeDrafts() {
+    const l = D.drafts, todo = l.filter(d => d.status === 'writing');
+    const one = async () => {
+      for (let d; (d = todo.shift());) {
+        if (!D || D.drafts !== l) return;
+        try { Object.assign(d, await api('draftWrite', { id: d.id })); } catch (e) { toast(e.message); return; }
+        if (page !== 'review' || !D || D.drafts !== l) continue;
+        const el = $(`[data-draft="${d.id}"]`); if (el) el.outerHTML = draftCard(d);
+        const n = l.filter(x => x.status !== 'writing').length;
+        if (n < l.length) fill('#prog', `AI đang viết ${n}/${l.length} bài...`); else render();
+      }
+    };
+    await Promise.all([one(), one(), one()]);
+  }
+  async function approve(b, wait) {
+    await act(b, async () => {
+      await api('draftApprove', { wait, items: D.drafts.map(d => ({ id: d.id, content: d.content })) });
+      await reload(); await go('post');
+    }, wait ? 'Đã duyệt. Bài sẽ đăng vào lịch gần nhất của anh/chị.' : 'Đã bắt đầu. Giữ máy tính và Chrome luôn mở.');
+  }
   const cmd = (a, c, t) => `<button data-do="cmd" data-cmd="${c}" data-id="${esc(a.id)}" ${a.command && !(a.command === 'login' && c === 'delete') ? 'disabled' : ''}>${t}</button>`;
   const full = () => D.status.accounts.length >= 3 ? 'disabled' : '';
   /* Tiện ích Chrome: trao đổi qua cầu nối cau-noi.js mà tiện ích gắn vào trang này. */
-  const EXT_VERSION = '1.1.0'; // phải trùng extension/manifest.json
+  const EXT_VERSION = '1.2.0'; // phải trùng extension/manifest.json
   let extId = null;
   const hasExt = () => !!document.documentElement.dataset.mhaExt;
   function ext(type, data = {}, ms = 60000) {
@@ -177,11 +212,12 @@
     });
   }
   function browserBox() {
+    if (!hasExt() && CFG.STORE_URL) return `<ol class="steps"><li><a href="${esc(CFG.STORE_URL)}" target="_blank" rel="noopener">Cài tiện ích từ Chrome Web Store</a>.</li><li>Tải lại trang này.</li></ol><p>Chỉ làm trên Chrome máy tính đang đăng nhập Facebook. Tiện ích tự cập nhật.</p>`;
     if (!hasExt()) return `<ol class="steps"><li><a href="tien-ich.zip" download>Tải tiện ích</a> và giải nén vào thư mục cố định.</li><li>Mở <b>chrome://extensions</b>, bật <b>Chế độ dành cho nhà phát triển</b>.</li><li>Bấm <b>Tải tiện ích đã giải nén</b>, chọn thư mục vừa giải nén.</li><li>Tải lại trang này.</li></ol><p>Chỉ làm trên Chrome máy tính đang đăng nhập Facebook.</p>`;
-    const old = document.documentElement.dataset.mhaExt !== EXT_VERSION ? `<p><b>Tiện ích có bản mới ${EXT_VERSION}.</b></p><ol class="steps"><li><a href="tien-ich.zip" download>Tải bản mới</a>, giải nén và chép đè vào đúng thư mục tiện ích cũ.</li><li>Mở <b>chrome://extensions</b>, bấm nút tải lại (mũi tên tròn) ở ô Mai Home Auto.</li><li>Tải lại trang này.</li></ol>` : '';
+    const el = document.documentElement.dataset, old = !el.mhaStore && el.mhaExt !== EXT_VERSION ? `<p><b>Tiện ích có bản mới ${EXT_VERSION}.</b></p><ol class="steps"><li><a href="tien-ich.zip" download>Tải bản mới</a>, giải nén và chép đè vào đúng thư mục tiện ích cũ.</li><li>Mở <b>chrome://extensions</b>, bấm nút tải lại (mũi tên tròn) ở ô Mai Home Auto.</li><li>Tải lại trang này.</li></ol>` : '';
     const a = D.status.accounts.find(x => x.id === extId);
     if (a) return old + `<p>Chrome này đã kết nối với <b>${esc(a.name)}</b>.</p><p>Muốn thêm Facebook khác: tạo hồ sơ Chrome mới, đăng nhập Facebook đó và cài tiện ích tương tự.</p>`;
-    return old + `<form class="form" id="extform"><label class="f">Tên gợi nhớ<input name="name" maxlength="60" required placeholder="Ví dụ: Facebook Mai"></label><p>Giữ Chrome mở khi đăng bài. Mỗi bài sẽ mở một cửa sổ nhỏ rồi tự đóng.</p><div class="foot"><button class="main" ${full()}>Kết nối Facebook này</button></div></form>`;
+    return old + `<form class="form" id="extform"><label class="f">Tên gợi nhớ<input name="name" maxlength="60" required placeholder="Ví dụ: Facebook Mai"></label><p>Giữ Chrome mở khi đăng bài. Mỗi bài sẽ mở một cửa sổ nhỏ rồi tự đóng.</p><p>Tiện ích đọc mã Facebook (UID), tên các nhóm khi quét, kết quả và thông báo lỗi khi đăng. Không đọc mật khẩu hay tin nhắn. <a href="quyen-rieng-tu.html" target="_blank">Chính sách quyền riêng tư</a></p><div class="foot"><button class="main" ${full()}>Kết nối Facebook này</button></div></form>`;
   }
   const online = () => D.status.workerOnline ? 'Nơi chạy: đang kết nối.' : 'Nơi chạy: chưa kết nối. Hãy bật máy tính và mở Chrome.';
   const members = g => g.accounts === '*' ? 'Tất cả tài khoản' : g.accounts.split(',').map(i => D.status.accounts.find(a => a.id === i)?.name).filter(Boolean).join(', ') || 'Chưa gán tài khoản';
@@ -194,7 +230,7 @@
     fill('#ctrl', `<div class="row"><div class="now"><h2>${title}</h2><p>${esc(line)}</p></div><div class="btns">${s.status === 'paused' ? '<button class="main" data-do="resume">Tiếp tục đăng</button>' : `<button class="main" data-do="start" ${s.status !== 'idle' ? 'disabled' : ''}>Bắt đầu đăng bài</button>`}
       <button data-do="pause" ${s.status !== 'running' ? 'disabled' : ''}>Tạm dừng</button><button data-do="stop" ${s.status === 'idle' ? 'disabled' : ''}>Dừng lại</button></div></div>
       <div class="bar" role="progressbar" aria-label="Tiến độ" aria-valuenow="${w}" aria-valuemin="0" aria-valuemax="100"><i style="width:${w}%"></i></div>
-      <p>${s.total ? `Đã đăng ${s.done}, thất bại ${s.failed}, còn ${s.left} / ${s.total} nhóm. ` : ''}${online()}</p>`);
+      <p>${s.total ? `Đã đăng ${s.done}, thất bại ${s.failed}, còn ${s.left} / ${s.total} nhóm. ` : ''}${online()}${D.drafts.length ? ` <button class="link" data-do="review">${D.drafts.every(d => d.status === 'approved') ? `${D.drafts.length} bài đã duyệt, chờ lịch` : `Xem ${D.drafts.length} bài chờ duyệt`}</button>` : ''}</p>`);
     fill('#recent', s.recent.map(row).join('') || '<p class="empty">Chưa có bài nào.</p>');
   }
   let repList = [];
@@ -259,7 +295,15 @@
   const DO = {
     logout: async b => { if (await ask('Đăng xuất', 'Bài đang đăng vẫn tiếp tục chạy trên máy tính.', 'Đăng xuất')) { await act(b, () => api('logout')); signOut(); } },
     more: () => box('Mục khác', `<div style="margin:12px 0">${Object.keys(PAGES).filter(k => !MAINS.includes(k)).map(k => `<button class="pick" data-page="${k}">${PAGES[k]}</button>`).join('')}</div>`, [['Đóng']]),
-    start: b => act(b, async () => { await flush(); await api('start'); D.status = await api('status'); live(); tick(); }, 'Đã bắt đầu. Có thể đóng trình duyệt.'),
+    start: async b => {
+      if (D.drafts.length && !await ask('Soạn lượt mới', `Đang có ${D.drafts.length} bài soạn trước đó. Soạn lại sẽ thay thế các bài này.`, 'Soạn mới')) return;
+      if (D.old) return act(b, async () => { await flush(); await api('start'); D.status = await api('status'); live(); tick(); }, 'Đã bắt đầu. Apps Script chưa cập nhật nên chưa có bước duyệt bài.');
+      act(b, async () => { await flush(); const r = await api('draftNew'); D.drafts = r.drafts; await go('review'); if (r.skipped) toast(`Bỏ qua ${r.skipped} nhóm chưa có tài khoản tham gia.`); writeDrafts(); });
+    },
+    review: async () => { await go('review'); if (D.drafts.some(d => d.status === 'writing')) writeDrafts(); },
+    approve: b => approve(b, false), approveWait: b => approve(b, true),
+    dropDraft: b => { const i = D.drafts.findIndex(d => d.id === b.dataset.id), top = $('.drafts').scrollTop; D.drafts.splice(i, 1); render(); $('.drafts').scrollTop = top; },
+    discard: async b => { if (await ask('Huỷ các bài đã soạn', 'Chưa có bài nào được đăng.', 'Huỷ tất cả')) act(b, async () => { await api('draftDiscard'); D.drafts = []; await go('post'); }); },
     pause: b => run(b, 'pause', 'Đã tạm dừng. Bài đang đăng dở sẽ hoàn tất.'),
     resume: b => run(b, 'resume', 'Tiếp tục đăng bài.'),
     stop: async b => { if (await ask('Dừng lượt đăng', 'Các nhóm chưa đăng sẽ bị bỏ qua.', 'Dừng lại')) run(b, 'stop', 'Đã dừng.'); },
@@ -314,6 +358,7 @@
     if (b.dataset.tpl) { const id = b.dataset.tpl, old = tplId; tplId = id; if (!await go('tpl')) tplId = old; }
   });
   document.addEventListener('input', e => {
+    const dr = e.target.closest('[data-draft]'); if (dr) { const d = D.drafts.find(x => x.id === dr.dataset.draft); d.content = e.target.value; if (d.status === 'approved') { d.status = 'ready'; $('[data-do=approveWait]').disabled = false; } }
     if (e.target.id === 'find') { filter = e.target.value; fill('#groups', pickList('Nhom', match)); }
     const f = e.target.closest('#tplform'); if (f && e.target.name) draft = { name: f.elements.name.value, content: f.elements.content.value };
   });

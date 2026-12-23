@@ -58,7 +58,12 @@ test('từ đăng nhập tới báo cáo', { timeout: 240000 }, async () => {
     await pg.reload(); await pg.locator('.shell').waitFor();
     await fits('Đăng bài');
     if (process.env.THU_TU) be.get(`Math.random = () => ${Number(process.env.THU_TU)}`); // cố định thứ tự nhóm khi cần tái hiện
-    await pg.click('[data-do=start]'); await pg.getByText('Đang đăng bài').waitFor(); await shot('07-dang-chay');
+    await pg.click('[data-do=start]'); await pg.locator('[data-do=approve]:enabled').waitFor();
+    assert.equal(be.rows('BaiDang').length, 0); // chưa duyệt thì chưa có bài nào
+    await fits('Duyệt bài'); await shot('07-duyet');
+    const card = pg.locator('.draft', { hasText: 'Nhà đất Hà Nội' }), mine = await card.locator('textarea').inputValue() + '\nXem nhà cuối tuần.';
+    await card.locator('textarea').fill(mine);
+    await pg.click('[data-do=approve]'); await pg.getByText('Đang đăng bài').waitFor(); await shot('07-dang-chay');
     assert.ok(await pg.locator('[data-do=start]').isDisabled());
     const skip = setInterval(() => { const s = JSON.parse(be.props.STATE); if (s.nextAt) { s.nextAt = 0; be.props.STATE = JSON.stringify(s); } }, 100); // bỏ qua 30 giây chờ
     for (let i = 0; i < 300 && JSON.parse(be.props.STATE).status !== 'idle'; i++) await new Promise(r => setTimeout(r, 300));
@@ -66,6 +71,7 @@ test('từ đăng nhập tới báo cáo', { timeout: 240000 }, async () => {
 
     const st = Object.fromEntries(be.rows('BaiDang').map(r => [r.groupId, r]));
     assert.equal(st.hanoi.status, 'success', st.hanoi.error); assert.equal(st.choduyet.status, 'pending', st.choduyet.error); assert.equal(st.khonglathanhvien.status, 'failed');
+    assert.match(sv.posts.find(p => p.group === 'hanoi').text, /Xem nhà cuối tuần/); // đúng bản đã sửa
     assert.equal(sv.posts.length, 2); 
     const uidOf = Object.fromEntries(be.rows('TaiKhoanFB').map(a => [a.id, a.uid]));
     assert.equal(new Set(Object.values(uidOf)).size, 2); // hai hồ sơ Chrome tách biệt
@@ -75,7 +81,7 @@ test('từ đăng nhập tới báo cáo', { timeout: 240000 }, async () => {
     // Tài khoản bị Facebook hạn chế
     await api('poll'); be.get(`rows_('Nhom').forEach(g => save_('Nhom', g, { selected: String(g.id === 'x') }))`);
     be.get(`mergeGroups_([{ id: 'bichan', name: 'Nhóm chặn' }], '*', true)`);
-    await pg.reload(); await pg.locator('[data-do=start]:enabled').click();
+    await pg.reload(); await pg.locator('[data-do=start]:enabled').click(); await pg.locator('[data-do=approve]:enabled').click(); await pg.locator('#ctrl').waitFor();
     for (let i = 0; i < 100 && JSON.parse(be.props.STATE).status !== 'idle' || i < 5; i++) { const s = JSON.parse(be.props.STATE); s.nextAt = 0; be.props.STATE = JSON.stringify(s); await new Promise(r => setTimeout(r, 300)); }
     assert.ok(be.rows('TaiKhoanFB').some(a => a.status === 'blocked'));
 

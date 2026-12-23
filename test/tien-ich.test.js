@@ -47,7 +47,7 @@ test('kết nối Facebook sẵn có trong Chrome rồi đăng bài', { timeout:
     be.files.f1 = Buffer.from(img, 'base64'); be.get(`add_('Anh', [{ id: 'a1', templateId: 'tm', fileId: 'f1' }])`);
     be.get(`mergeGroups_(${S(['hanoi', 'choduyet', 'khonglathanhvien', 'bichan'].map(id => ({ id, name: id })))}, '*', true)`);
     const one = async g => {
-      be.get(`rows_('Nhom').forEach(x => save_('Nhom', x, { selected: String(x.id === '${g}') })); start_('chu@example.com')`);
+      be.get(`rows_('Nhom').forEach(x => save_('Nhom', x, { selected: String(x.id === '${g}') })); draftNew_('chu@example.com'); USER.draftApprove({ items: drafts_('chu@example.com').map(d => ({ id: d.id, content: 'Bán căn 72m2\\n\\nGiá 3,5 tỷ #canho\\nSổ đỏ' })) }, 'chu@example.com')`);
       await sw.evaluate(() => tick());
       return be.rows('BaiDang').at(-1);
     };

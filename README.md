@@ -47,6 +47,7 @@ Mỗi hồ sơ Chrome dùng một Facebook. Muốn thêm Facebook khác thì t�
 Chỉ cài trên **một** máy. Nhật ký và ảnh chụp bài lỗi nằm trong `%LOCALAPPDATA%\MaiHomeAuto`.
 
 ## Cách hoạt động
+- Bấm **Bắt đầu đăng bài**: AI soạn sẵn từng bài, người dùng sửa, bỏ hoặc duyệt rồi phần mềm mới đăng. **Duyệt, chờ lịch** giữ các bài đã duyệt cho lịch gần nhất, dùng một lần. Bài đăng qua tiện ích Chrome bắt buộc phải duyệt.
 - Mỗi lượt đăng một bài vào mỗi nhóm đã chọn, thứ tự nhóm ngẫu nhiên. Tài khoản và tin mẫu xoay vòng; lượt sau đổi tin trong cùng một nhóm.
 - Hai nhóm cách nhau tối thiểu 30 giây, có thể tăng trong Cài đặt.
 - Bản AI làm mất hoặc thêm con số so với tin gốc sẽ bị loại; khi đó phần mềm đăng nguyên tin gốc.
@@ -56,6 +57,7 @@ Chỉ cài trên **một** máy. Nhật ký và ảnh chụp bài lỗi nằm tr
 
 ## Bảo trì
 - **Facebook đổi giao diện** (nhiều bài báo "Không thấy ô viết bài"): sửa `extension/facebook.js` và `worker/nhan-dien.js` giống nhau, chạy `python3 test/dong-goi.py`, rồi cập nhật thư mục tiện ích và bấm tải lại trong `chrome://extensions`. Máy trạm thì chép file sang và khởi động lại.
+- **Nộp Chrome Web Store**: xem `store/HUONG-DAN-NOP.md`. Chụp lại ảnh nộp: `node test/anh-store.js`.
 - **Sửa `Code.gs`**: dán lại vào Apps Script, rồi **Quản lý các lần triển khai > Chỉnh sửa > Phiên bản mới**. Địa chỉ `/exec` giữ nguyên.
 - **Lộ mã kết nối**: xoá thuộc tính `KET_NOI` trong Cài đặt dự án Apps Script, chạy lại `caiDatLanDau`, rồi cài lại máy trạm và đổi secret `MA_KET_NOI`.
 

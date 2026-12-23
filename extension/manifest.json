@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Mai Home Auto",
-  "version": "1.1.0",
-  "description": "Đăng tin lên nhóm Facebook bằng chính tài khoản đang đăng nhập trên Chrome này.",
+  "version": "1.2.0",
+  "description": "Đăng tin bất động sản đã được bạn duyệt lên các nhóm Facebook bạn chọn. Dùng kèm dangtin.maihome.net.",
   "minimum_chrome_version": "120",
   "permissions": ["alarms", "storage", "scripting", "offscreen"],
   "host_permissions": ["https://www.facebook.com/*", "https://script.google.com/*", "https://script.googleusercontent.com/*"],

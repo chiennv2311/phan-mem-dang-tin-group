@@ -142,9 +142,11 @@ test('cài đặt chạy lại không mất dữ liệu', () => {
 test('nhiều nơi chạy: xoay vòng đúng tài khoản, không đụng bài của nhau, khoá riêng từng Chrome', () => {
   const { be, u, w, must } = ready({ accounts: 1 });
   const k = must(u('addBrowserAccount', { name: 'Chrome', uid: '12345' })), x = (action, d = {}) => be.call({ ...d, action, browserKey: k.key });
+  const approve = (extra = {}) => { must(u('draftNew')).drafts.forEach(d => must(u('draftWrite', { id: d.id }))); must(u('draftApprove', { ...extra, items: be.rows('BanNhap').map(d => ({ id: d.id, content: d.content })) })); };
   assert.equal(x('syncGemini', { apiKey: 'z' }).ok, false); assert.equal(be.call({ action: 'poll', browserKey: 'sai' }).ok, false);
   const go = () => { be.props.STATE = JSON.stringify({ ...JSON.parse(be.props.STATE), nextAt: 0 }); };
-  must(u('start'));
+  assert.match(u('start').error, /phải được duyệt/);
+  approve();
   const got = [];
   for (let i = 0; i < 20 && JSON.parse(be.props.STATE).status === 'running'; i++) {
     for (const call of [w, x]) {
@@ -160,14 +162,36 @@ test('nhiều nơi chạy: xoay vòng đúng tài khoản, không đụng bài c
   got.slice(1).forEach((a, i) => assert.notEqual(a, got[i]));
 });
 
-test('Chrome tắt: tài khoản khác làm thay, chỉ còn tài khoản đó thì chờ', () => {
+test('Chrome tắt: tài khoản khác vẫn chạy phần của mình, bài của Chrome thì chờ', () => {
   const { be, u, w, must, step } = ready({ accounts: 1 });
   const k = must(u('addBrowserAccount', { name: 'Chrome', uid: '12345' }));
+  const d = must(u('draftNew')).drafts;
+  must(u('draftApprove', { items: d.map(x => ({ id: x.id, content: 'Bài của ' + x.groupId })) }));
   be.props['HB_' + k.id] = '1';
-  must(u('start')); let n = 0; while (step()) n++; assert.equal(n, 4);
-  be.get(`rows_('Nhom').forEach(g => save_('Nhom', g, { accounts: '${k.id}' }))`);
-  must(u('start')); go: { be.props.STATE = JSON.stringify({ ...JSON.parse(be.props.STATE), nextAt: 0 }); assert.ok(must(w('claim')).wait); }
-  assert.equal(must(u('status')).left, 4);
-  assert.ok(be.call({ action: 'claim', browserKey: k.key }).data.job);
+  let n = 0; while (step()) n++; assert.equal(n, 2);
+  assert.equal(must(u('status')).left, 2);
+  const j = be.call({ action: 'claim', browserKey: k.key }).data.job; assert.equal(j.content, 'Bài của ' + j.groupId);
   must(u('accountCommand', { id: k.id, command: 'delete' })); assert.equal(be.rows('TaiKhoanFB').length, 1);
+});
+
+test('duyệt bài: chỉ đăng bài đã duyệt, chỉ duyệt được bài của mình', () => {
+  const { be, u, w, must, step } = ready();
+  const d = must(u('draftNew')).drafts; assert.equal(d.length, 4);
+  assert.equal(must(w('claim')), null);
+  assert.match(u('draftApprove', { items: [{ id: d[0].id, content: ' ' }] }).error, /trống/);
+  must(u('addUser', { email: 'b@example.com' })); const t2 = be.call({ action: 'login', idToken: 'b@example.com' }).data.token;
+  assert.equal(be.call({ action: 'draftApprove', token: t2, items: [{ id: d[0].id, content: 'x' }] }).ok, false);
+  must(u('draftApprove', { items: [{ id: d[0].id, content: 'đã sửa' }] })); // bỏ 3 bài còn lại
+  const calls = be.sim.calls, j = step(); assert.equal(j.content, 'đã sửa'); assert.equal(j.groupId, d[0].groupId); assert.equal(be.sim.calls, calls);
+  assert.equal(step(), null); assert.equal(be.rows('BanNhap').length, 0); assert.equal(be.rows('BaiDang').at(-1).approvedBy, 'chu@example.com');
+});
+
+test('duyệt chờ lịch: đăng một lần đúng giờ, hôm sau chưa duyệt thì báo', () => {
+  const { be, u, w, must } = ready(), at = s => { be.sim.clock = Date.parse(s + '+07:00'); };
+  at('2026-12-22T08:00:00'); const k = must(u('addBrowserAccount', { name: 'Chrome', uid: '12345' }));
+  must(u('addSchedule', { name: 'Sáng', time: '08:30', days: [1, 2, 3, 4, 5, 6, 7] }));
+  const d = must(u('draftNew')).drafts; must(u('draftApprove', { wait: true, items: d.map(x => ({ id: x.id, content: 'ok' })) }));
+  assert.equal(must(u('status')).status, 'idle');
+  at('2026-12-22T08:31:00'); assert.equal(must(w('poll')).status, 'running'); must(u('stop'));
+  at('2026-12-23T08:31:00'); assert.equal(must(w('poll')).status, 'idle'); assert.match(be.rows('Loi').at(-1).message, /phải được duyệt/);
 });
