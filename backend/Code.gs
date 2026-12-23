@@ -6,6 +6,7 @@ const CLIENT_ID = '1045186964567-ld7t6k9vhq4qe8tmbr51baq4uodn5tl2.apps.googleuse
 const TZ = 'Asia/Ho_Chi_Minh';
 const MAX_ACCOUNTS = 3, MAX_TEMPLATES = 3, MAX_IMAGES = 10, MIN_DELAY = 30;
 const PW_MIN = 8, PW_TRIES = 5, PW_WAIT_MIN = 15;
+const REST_MIN = [10, 15, 20, 25, 30, 60, 120, 240], MAX_REPEAT = 10; // số lần lặp 0 = cho đến khi người dùng dừng
 const SESSION_DAYS = 365, GRACE_MIN = 60, OFFLINE_MS = 90 * 1000;
 const DEFAULT_MODEL = 'gemini-flash-latest';
 
@@ -18,7 +19,7 @@ const TABS = {
   Anh: [['id', 'Mã'], ['templateId', 'Mã tin mẫu'], ['fileId', 'Mã file Drive'], ['name', 'Tên ảnh'], ['thumb', 'Ảnh thu nhỏ'], ['addedAt', 'Ngày thêm']],
   Lich: [['id', 'Mã'], ['name', 'Tên lịch'], ['time', 'Giờ'], ['days', 'Thứ (1=T2..7=CN)'], ['date', 'Ngày (nếu chạy 1 lần)'], ['enabled', 'Bật'], ['owner', 'Người đặt'], ['lastFired', 'Chạy gần nhất']],
   BaiDang: [['id', 'Mã bài'], ['runId', 'Mã lượt'], ['time', 'Thời gian'], ['status', 'Trạng thái'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung bài'], ['ai', 'AI viết lại'], ['error', 'Lỗi'], ['owner', 'Người đăng'], ['approvedBy', 'Người duyệt nội dung']],
-  BanNhap: [['id', 'Mã'], ['status', 'Trạng thái (writing, ready, approved)'], ['time', 'Thời gian'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung'], ['ai', 'AI viết lại'], ['note', 'Ghi chú'], ['owner', 'Người soạn']],
+  BanNhap: [['id', 'Mã'], ['status', 'Trạng thái (writing, ready, approved)'], ['time', 'Thời gian'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung'], ['ai', 'AI viết lại'], ['note', 'Ghi chú'], ['owner', 'Người soạn'], ['repeat', 'Lặp lại (phút nghỉ|số lần, 0 = đến khi dừng)']],
   Loi: [['time', 'Thời gian'], ['kind', 'Loại'], ['owner', 'Người đăng'], ['message', 'Nội dung lỗi'], ['notified', 'Đã gửi email']],
   CaiDat: [['key', 'Mục'], ['value', 'Giá trị']],
   PhienDangNhap: [['hash', 'Mã băm phiên'], ['email', 'Email'], ['createdAt', 'Tạo lúc'], ['lastSeen', 'Dùng gần nhất'], ['via', 'Mã băm mật khẩu lúc đăng nhập']],
@@ -89,10 +90,17 @@ function one_(name, id, label) {
   return rows_(name).find(o => o.id === id) || fail_('Không tìm thấy ' + label + '. Hãy tải lại trang.');
 }
 function settings_() {
-  const s = { contactName: '', hotline: '', delaySec: String(MIN_DELAY), alertEmail: '', aiStyle: '' };
+  const s = { contactName: '', hotline: '', delaySec: String(MIN_DELAY), alertEmail: '', aiStyle: '', repeat: '', repeatRest: '10', repeatTimes: '1' };
   rows_('CaiDat').forEach(r => { if (r.key in s && r.value !== '') s[r.key] = String(r.value); });
   s.delaySec = Math.max(MIN_DELAY, Number(s.delaySec) || MIN_DELAY);
   return s;
+}
+/* Lặp lại lượt đăng: chỉ đăng lại đúng những bài đã duyệt, đúng nhóm. Lựa chọn được chốt lúc duyệt, dạng "phút nghỉ|số lần". */
+const repeatKey_ = s => yes_(s.repeat) ? s.repeatRest + '|' + s.repeatTimes : '';
+function repeatAsked_(want, rows) {
+  const w = String(want || '');
+  if (w && w !== repeatKey_(settings_()) && !rows.every(d => d.repeat === w)) fail_('Cài đặt lặp lại vừa thay đổi. Hãy tải lại trang và duyệt lại.');
+  return w;
 }
 function state_() { return JSON.parse(props_().getProperty('STATE') || '{"status":"idle"}'); }
 function setState_(s) { props_().setProperty('STATE', JSON.stringify(s)); return s; }
@@ -181,8 +189,10 @@ function pwOk_(u, pw) {
 const sealPw_ = u => save_('Users', u, { password: pwHash_(id_(''), String(u.password).trim()) });
 /** Thêm hai cột cho Sheet cũ và băm các mật khẩu vừa gõ. */
 function sealUsers_() {
-  const n = TABS.Users.length;
-  if (sheet_('Users').getRange(1, 1, 1, n).getValues()[0][n - 1] !== TABS.Users[n - 1][1]) makeSheet_(book_(), 'Users');
+  Object.keys(TABS).forEach(name => { // Sheet cũ: thêm các cột mới
+    const n = TABS[name].length;
+    if (sheet_(name).getRange(1, 1, 1, n).getValues()[0][n - 1] !== TABS[name][n - 1][1]) makeSheet_(book_(), name);
+  });
   rows_('Users').filter(u => !isSealed_(u.password) && String(u.password).trim().length >= PW_MIN).forEach(sealPw_);
 }
 function loginUser_(q) {
@@ -227,6 +237,7 @@ function status_() {
   const accounts = rows_('TaiKhoanFB').map(a => { const c = bool_(['selected'])(a); delete c.key; c.online = online_(a); return c; });
   return {
     status: st.status, startedAt: st.startedAt || '', owner: st.owner || '', nextAt: st.nextAt || 0,
+    repeat: st.repeat || '', round: st.round || 1, restUntil: st.status === 'idle' ? 0 : st.restUntil || 0,
     total: run.length, done: n(['success', 'pending']), failed: n(['failed']), left: n(['queued', 'posting']),
     workerOnline: online_(null) || accounts.some(a => a.online),
     current: run.filter(r => r.status === 'posting').map(r => r.groupName + ' (' + r.accountName + ')')[0] || '',
@@ -274,9 +285,10 @@ const USER = {
     if (rows.some(d => !text[d.id])) fail_('Có bài đang trống nội dung.');
     if (rows.some(d => text[d.id].length > 8000)) fail_('Có bài dài quá 8.000 ký tự.');
     if (!q.wait && state_().status !== 'idle') fail_('Đang có một lượt đăng chưa kết thúc.');
-    const ok = rows.map(d => Object.assign({}, d, { content: text[d.id], status: 'approved', time: now_() }));
+    const repeat = repeatAsked_(q.repeat, rows);
+    const ok = rows.map(d => Object.assign({}, d, { content: text[d.id], status: 'approved', time: now_(), repeat: repeat }));
     drop_('BanNhap', d => mail_(d.owner) === me);
-    if (q.wait) add_('BanNhap', ok); else startApproved_(me, ok);
+    if (q.wait) add_('BanNhap', ok); else startApproved_(me, ok, { repeat: repeat });
   }),
   draftDiscard: (q, me) => locked_(() => drop_('BanNhap', d => mail_(d.owner) === me)),
 
@@ -411,8 +423,14 @@ const USER = {
     const s = q.settings || {}, delay = Number(s.delaySec);
     if (!(delay >= MIN_DELAY && delay <= 3600)) fail_('Khoảng cách giữa hai nhóm từ ' + MIN_DELAY + ' đến 3600 giây.');
     if (!isMail_(mail_(s.alertEmail))) fail_('Email nhận báo lỗi không hợp lệ.');
-    const have = rows_('CaiDat'), fresh = [];
-    ['contactName', 'hotline', 'delaySec', 'alertEmail', 'aiStyle'].forEach(k => {
+    const have = rows_('CaiDat'), fresh = [], keys = ['contactName', 'hotline', 'delaySec', 'alertEmail', 'aiStyle', 'repeat'];
+    s.repeat = String(yes_(s.repeat));
+    if (yes_(s.repeat)) {
+      if (REST_MIN.indexOf(Number(s.repeatRest)) < 0) fail_('Thời gian nghỉ trước khi chạy lại không hợp lệ.');
+      if (!/^\d{1,2}$/.test(s.repeatTimes) || Number(s.repeatTimes) > MAX_REPEAT) fail_('Số lần lặp lại không hợp lệ.');
+      keys.push('repeatRest', 'repeatTimes');
+    }
+    keys.forEach(k => {
       const v = String(s[k] === undefined ? '' : s[k]).trim().slice(0, 1000), r = have.find(x => x.key === k);
       if (r) save_('CaiDat', r, { value: v }); else fresh.push({ key: k, value: v });
     });
@@ -501,10 +519,22 @@ function draftNew_(me) {
   add_('BanNhap', out);
   return { drafts: out.map(bool_(['ai'])), skipped: c.groups.length - out.length };
 }
-function startApproved_(owner, list) {
+function startApproved_(owner, list, more) {
   const runId = id_('r_'), t = now_();
   add_('BaiDang', list.map(d => ({ id: id_('b_'), runId: runId, time: t, status: 'queued', groupId: d.groupId, groupName: d.groupName, groupUrl: d.groupUrl, accountId: d.accountId, accountName: d.accountName, templateId: d.templateId, templateName: d.templateName, content: d.content, ai: d.ai, owner: owner, approvedBy: owner })));
-  setState_({ status: 'running', runId: runId, owner: owner, startedAt: t, total: list.length, nextAt: 0 });
+  setState_(Object.assign({ status: 'running', runId: runId, owner: owner, startedAt: t, total: list.length, nextAt: 0, round: 1 }, more));
+}
+/** Hết một lượt: nghỉ rồi đăng lại nếu người dùng đã chọn lặp, không thì kết thúc. */
+function endRound_(st, run) {
+  const rep = String(st.repeat || '').split('|').map(Number), more = st.repeat && (!rep[1] || st.round <= rep[1]) && run.some(r => r.approvedBy && (r.status === 'success' || r.status === 'pending'));
+  setState_(Object.assign(st, more ? { restUntil: Math.max(Date.now() + rep[0] * 60000, st.nextAt || 0) } : { status: 'idle' }));
+}
+/** Lượt kế tiếp: bỏ bài đã thất bại (tránh đăng trùng hoặc cố đăng vào nhóm không cho), tài khoản đã ngừng, nhóm và tin đã xoá. */
+function nextRound_(st, run) {
+  const ids = (tab, test) => rows_(tab).filter(test || (() => true)).map(x => x.id), accs = ids('TaiKhoanFB', a => a.status === 'active'), groups = ids('Nhom'), tpls = ids('TinMau');
+  const again = run.filter(r => r.approvedBy && (r.status === 'success' || r.status === 'pending') && accs.indexOf(r.accountId) >= 0 && groups.indexOf(r.groupId) >= 0 && tpls.indexOf(r.templateId) >= 0);
+  if (again.length) startApproved_(st.owner, shuffle_(again), { repeat: st.repeat, round: st.round + 1, nextAt: st.nextAt || 0 });
+  else { setState_(Object.assign(st, { status: 'idle' })); logError_('post', st.owner, 'Đã dừng lặp lại vì không còn bài nào đăng tiếp được.'); }
 }
 
 /** Chọn tài khoản lâu chưa dùng nhất và tin mẫu lâu chưa xuất hiện nhất trong đúng nhóm đó. */
@@ -524,7 +554,9 @@ function reserve_(who) {
   const st = state_();
   if (st.status !== 'running') return null;
   if (Date.now() < (st.nextAt || 0)) return { wait: st.nextAt - Date.now() };
+  if (st.restUntil && Date.now() < st.restUntil) return { wait: st.restUntil - Date.now() };
   const list = rows_('BaiDang', (st.total || 0) + 2000), run = list.filter(r => r.runId === st.runId);
+  if (st.restUntil) { nextRound_(st, run); return { wait: 1000 }; }
   const all = rows_('TaiKhoanFB'), isMine = mine_(who);
   // Mỗi nơi chạy chỉ làm từng bài một, nên bài của chính nó còn "đang đăng" lúc này là bài bị ngắt giữa chừng. Không đăng lại để tránh trùng.
   // Bài do nơi khác đang đăng thì chờ, quá 15 phút mới coi là bị ngắt.
@@ -558,7 +590,7 @@ function reserve_(who) {
     return { row: r, template: p.template, recent: list.filter(x => x.templateId === p.template.id && x.content).slice(-3).map(x => x.content) };
   }
   if (waiting) return { wait: 20000 };
-  setState_(Object.assign(st, { status: 'idle' }));
+  endRound_(st, run);
   return null;
 }
 function close_(r, patch) {
@@ -700,7 +732,7 @@ function runSchedules_() {
     if (d === 'missed') { logError_('post', l.owner, 'Lịch "' + l.name + '" lúc ' + l.time + ' bị lỡ vì có lượt đăng khác chưa xong hoặc hệ thống gián đoạn.'); return; }
     try {
       const ok = drafts_(mail_(l.owner)).filter(x => x.status === 'approved');
-      if (ok.length) { drop_('BanNhap', x => mail_(x.owner) === mail_(l.owner)); startApproved_(mail_(l.owner), ok); } else start_(l.owner);
+      if (ok.length) { drop_('BanNhap', x => mail_(x.owner) === mail_(l.owner)); startApproved_(mail_(l.owner), ok, { repeat: ok[0].repeat }); } else start_(l.owner);
     } catch (e) { logError_('post', l.owner, 'Lịch "' + l.name + '" không chạy được: ' + e.message); }
   });
 }

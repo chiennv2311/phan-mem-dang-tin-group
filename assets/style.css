@@ -83,6 +83,11 @@ label.item { cursor: pointer; }
 .imgs figure { margin: 0; position: relative; flex: none; }
 .imgs img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--c2); display: block; }
 .imgs figure button, .imgs figure button:hover:not(:disabled) { position: absolute; top: 2px; right: 2px; min-height: 28px; width: 28px; padding: 0; background: var(--c4); color: #fff; border: 0; }
+.rep { margin: 0; min-width: 0; padding: 12px; border: 1px solid var(--c2); border-radius: 8px; display: grid; gap: 10px; }
+.rep .cols { align-items: end; }
+.tick { display: flex; align-items: center; gap: 10px; font-weight: bold; }
+select:disabled { opacity: .4; cursor: not-allowed; }
+.note { padding: 8px 12px; border-radius: 8px; background: var(--c1); }
 .days { display: flex; gap: 6px; flex-wrap: wrap; }
 .days label { display: flex; align-items: center; gap: 6px; border: 1px solid var(--c2); border-radius: 8px; padding: 6px 10px; }
 .stat { padding: 8px 0; border-bottom: 1px solid var(--c1); }

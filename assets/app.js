@@ -8,6 +8,9 @@
   const MAINS = ['post', 'tpl', 'rep'];
   const RANGES = { today: 'Hôm nay', yesterday: 'Hôm qua', week: 'Tuần này', lastWeek: 'Tuần trước', month: 'Tháng này', lastMonth: 'Tháng trước', '3months': 'Trong vòng 3 tháng', year: 'Năm nay', lastYear: 'Năm trước' };
   const DAYS = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  const REST = [10, 15, 20, 25, 30, 60, 120, 240].map(n => [n, n + ' phút']);
+  const TIMES = [...Array.from({ length: 10 }, (_, i) => [i + 1, i + 1 + ' lần']), [0, 'Cho đến khi tôi dừng']];
+  const on = v => String(v) === 'true', opts = (l, v) => l.map(([k, t]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${t}</option>`).join('');
   const POST = { success: ['Đã đăng', ''], pending: ['Chờ duyệt', 'wait'], failed: ['Thất bại', 'bad'] };
   const ACC = { active: ['Đang đăng nhập', ''], logging_in: ['Chờ đăng nhập trên máy tính', 'wait'], logged_out: ['Đã đăng xuất', 'bad'], blocked: ['Bị Facebook hạn chế', 'bad'] };
   const LIST = { TaiKhoanFB: () => D.status.accounts, Nhom: () => D.groups, TinMau: () => D.templates };
@@ -33,7 +36,7 @@
   }
   /** Apps Script bản cũ chưa có bước duyệt: vẫn chạy như trước và nhắc cập nhật. */
   async function load() { const d = await api('bootstrap'); d.old = !d.drafts; d.drafts ||= []; return d; }
-  async function reload() { D = await load(); render(); }
+  async function reload() { await flush(); D = await load(); render(); } // lưu lựa chọn vừa bấm trước, kẻo bị dữ liệu cũ đè mất
   function signOut(msg = '') { token = null; D = null; localStorage.removeItem(KEY); clearTimeout(timer); modal.close(); login(msg); }
 
   /* ---- Đăng nhập ---- */
@@ -131,6 +134,11 @@
   const showGroups = () => { fill('#groups', pickList('Nhom', match)); fill('#gc', count()); };
   const row = r => `<div class="item"><span class="t"><a href="${esc(r.groupUrl)}" target="_blank" rel="noopener">${esc(r.groupName)}</a><span class="hint">${esc(when(r.time))} · ${esc(r.accountName || '-')} · ${esc(r.templateName || '-')}</span>${r.error ? `<span>${esc(r.error)}</span>` : ''}</span>${tag(POST[r.status])}${r.content ? `<button class="link" data-do="view" data-id="${esc(r.id)}">Xem</button>` : ''}</div>`;
 
+  /** Lựa chọn lặp lại sẽ áp dụng cho các bài đang xem, dạng "phút nghỉ|số lần"; rỗng là không lặp. */
+  const waiting = () => D.drafts.length && D.drafts.every(d => d.status === 'approved');
+  const repeatOf = () => waiting() ? D.drafts[0].repeat || '' : on(D.settings.repeat) ? D.settings.repeatRest + '|' + D.settings.repeatTimes : '';
+  const repeatText = () => { const [r, n] = repeatOf().split('|'); return r ? `<p class="note"><b>Đang bật lặp lại:</b> sau mỗi lượt, nghỉ ${esc(r)} phút rồi đăng lại đúng các bài này, ${n === '0' ? 'cho đến khi bấm Dừng lại' : `thêm ${esc(n)} lần`}. Đổi trong mục Cài đặt.</p>` : ''; };
+
   /* ---- Các trang ---- */
   const VIEW = {
     post: () => `<div class="page p-post"><section class="card ctrl" id="ctrl"></section>
@@ -143,7 +151,7 @@
     review: () => {
       const l = D.drafts, done = l.filter(d => d.status !== 'writing').length, wait = l.length && l.every(d => d.status === 'approved');
       return `<div class="page p-review"><section class="card"><div class="head"><h2>${wait ? 'Đã duyệt, chờ lịch' : 'Duyệt bài trước khi đăng'} (${l.length})</h2><button data-do="discard">Huỷ tất cả</button><button data-do="approveWait" ${done < l.length || !l.length || wait ? 'disabled' : ''}>Duyệt, chờ lịch</button><button class="main" data-do="approve" ${done < l.length || !l.length ? 'disabled' : ''}>Duyệt ${l.length} bài và đăng</button></div>
-        <p id="prog">${done < l.length ? `AI đang viết ${done}/${l.length} bài...` : 'Phần mềm chỉ đăng đúng nội dung và đúng nhóm hiển thị dưới đây. Có thể sửa hoặc bỏ từng bài.'}</p>
+        <p id="prog">${done < l.length ? `AI đang viết ${done}/${l.length} bài...` : 'Phần mềm chỉ đăng đúng nội dung và đúng nhóm hiển thị dưới đây. Có thể sửa hoặc bỏ từng bài.'}</p>${repeatText()}
         <div class="scroll drafts">${l.map(draftCard).join('') || '<p class="empty">Không còn bài nào.</p>'}</div></section></div>`;
     },
 
@@ -183,7 +191,11 @@
       <section class="card"><h2>Cấp quyền cho Gmail mới</h2><form class="form" id="userform"><label class="f">Email<input type="email" name="email" required></label><label class="f">Tên<input name="name" maxlength="80"></label><p>Mọi người dùng đều có quyền quản trị.</p><div class="foot"><button class="main">Thêm người dùng</button></div></form></section></div>`,
 
     set: () => { const s = D.settings; return `<form class="page p-two" id="setform"><section class="card"><h2>Thông tin đăng bài</h2><div class="scroll form"><div class="cols"><label class="f">Tên liên hệ<input name="contactName" value="${esc(s.contactName)}"></label><label class="f">Số hotline<input name="hotline" type="tel" value="${esc(s.hotline)}"></label></div>
-      <label class="f">Khoảng cách giữa hai nhóm (giây, tối thiểu 30)<input name="delaySec" type="number" min="30" max="3600" required value="${esc(s.delaySec)}"></label><label class="f">Email nhận báo lỗi<input name="alertEmail" type="email" required value="${esc(s.alertEmail)}"></label></div></section>
+      <label class="f">Khoảng cách giữa hai nhóm (giây, tối thiểu 30)<input name="delaySec" type="number" min="30" max="3600" required value="${esc(s.delaySec)}"></label><label class="f">Email nhận báo lỗi<input name="alertEmail" type="email" required value="${esc(s.alertEmail)}"></label>
+      ${s.repeatRest ? `<fieldset class="rep"><label class="tick"><input type="checkbox" name="repeat" value="true" ${on(s.repeat) ? 'checked' : ''}>Cho phép lặp lại quá trình đăng trên các nhóm đã chọn</label>
+      <div class="cols"><label class="f">Thời gian nghỉ trước khi chạy lại<select name="repeatRest" ${on(s.repeat) ? '' : 'disabled'}>${opts(REST, s.repeatRest)}</select></label><label class="f">Số lần lặp lại<select name="repeatTimes" ${on(s.repeat) ? '' : 'disabled'}>${opts(TIMES, s.repeatTimes)}</select></label></div>
+      <p class="hint">Chưa tính lượt đăng đầu. Áp dụng cho các bài duyệt sau khi lưu; mỗi lượt đăng lại đúng nội dung đã duyệt. Đăng trùng quá dày dễ bị Facebook hạn chế.</p></fieldset>` : ''}
+      </div></section>
       <section class="card"><h2>AI viết nội dung</h2><div class="scroll form"><label class="f">Gemini API key<input name="apiKey" type="password" autocomplete="off" placeholder="${s.hasKey ? 'Đã lưu. Chỉ nhập khi muốn đổi' : 'Chưa có'}"></label><label class="f">Model<input name="model" value="${esc(s.model)}"></label>
       <label class="f">Phong cách viết<textarea name="aiStyle" rows="3" placeholder="Ví dụ: ngắn gọn, thân thiện">${esc(s.aiStyle)}</textarea></label></div><div class="foot"><button class="main">Lưu cài đặt</button></div></section></form>`; },
   };
@@ -209,7 +221,7 @@
   }
   async function approve(b, wait) {
     await act(b, async () => {
-      await api('draftApprove', { wait, items: D.drafts.map(d => ({ id: d.id, content: d.content })) });
+      await api('draftApprove', { wait, repeat: repeatOf(), items: D.drafts.map(d => ({ id: d.id, content: d.content })) });
       await reload(); await go('post');
     }, wait ? 'Đã duyệt. Bài sẽ đăng vào lịch gần nhất của anh/chị.' : 'Đã bắt đầu. Giữ máy tính và Chrome luôn mở.');
   }
@@ -241,12 +253,13 @@
   function live() {
     const s = D.status, sum = s.done + s.failed, w = s.total ? Math.round(sum / s.total * 100) : 0;
     const title = { idle: s.total ? 'Đã dừng' : 'Sẵn sàng', running: 'Đang đăng bài', paused: 'Đang tạm dừng' }[s.status];
-    const wait = Math.ceil((s.nextAt - Date.now()) / 1000);
+    const wait = Math.ceil((s.nextAt - Date.now()) / 1000), times = Number((s.repeat || '').split('|')[1]), round = s.repeat ? `Lượt ${s.round}${times ? '/' + (times + 1) : ''}. ` : '';
+    const rest = s.status === 'running' && s.restUntil ? `Lượt ${s.round + 1}${times ? '/' + (times + 1) : ''} bắt đầu lúc ${new Date(s.restUntil).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}. Giữ Chrome luôn mở.` : '';
     const line = s.status === 'running' ? (s.current ? 'Đang đăng: ' + s.current : wait > 0 ? `Nhóm tiếp theo sau khoảng ${wait} giây` : 'Đang chuẩn bị nhóm tiếp theo') : s.total ? 'Lượt gần nhất: ' + when(s.startedAt) : 'Chọn tài khoản, tin mẫu và nhóm rồi bấm Bắt đầu.';
-    fill('#ctrl', `<div class="row"><div class="now"><h2>${title}</h2><p>${esc(line)}</p></div><div class="btns">${s.status === 'paused' ? '<button class="main" data-do="resume">Tiếp tục đăng</button>' : `<button class="main" data-do="start" ${s.status !== 'idle' ? 'disabled' : ''}>Bắt đầu đăng bài</button>`}
+    fill('#ctrl', `<div class="row"><div class="now"><h2>${rest ? 'Đang nghỉ giữa hai lượt' : title}</h2><p>${esc(rest || line)}</p></div><div class="btns">${s.status === 'paused' ? '<button class="main" data-do="resume">Tiếp tục đăng</button>' : `<button class="main" data-do="start" ${s.status !== 'idle' ? 'disabled' : ''}>Bắt đầu đăng bài</button>`}
       <button data-do="pause" ${s.status !== 'running' ? 'disabled' : ''}>Tạm dừng</button><button data-do="stop" ${s.status === 'idle' ? 'disabled' : ''}>Dừng lại</button></div></div>
       <div class="bar" role="progressbar" aria-label="Tiến độ" aria-valuenow="${w}" aria-valuemin="0" aria-valuemax="100"><i style="width:${w}%"></i></div>
-      <p>${s.total ? `Đã đăng ${s.done}, thất bại ${s.failed}, còn ${s.left} / ${s.total} nhóm. ` : ''}${online()}${D.drafts.length ? ` <button class="link" data-do="review">${D.drafts.every(d => d.status === 'approved') ? `${D.drafts.length} bài đã duyệt, chờ lịch` : `Xem ${D.drafts.length} bài chờ duyệt`}</button>` : ''}</p>`);
+      <p>${s.total ? `${round}Đã đăng ${s.done}, thất bại ${s.failed}, còn ${s.left} / ${s.total} nhóm. ` : ''}${online()}${D.drafts.length ? ` <button class="link" data-do="review">${D.drafts.every(d => d.status === 'approved') ? `${D.drafts.length} bài đã duyệt, chờ lịch` : `Xem ${D.drafts.length} bài chờ duyệt`}</button>` : ''}</p>`);
     fill('#recent', s.recent.map(row).join('') || '<p class="empty">Chưa có bài nào.</p>');
   }
   let repList = [];
@@ -384,6 +397,7 @@
     const t = e.target;
     if (t.dataset.tab) { LIST[t.dataset.tab]().find(x => x.id === t.value).selected = t.checked; markDirty(t.dataset.tab); if (t.dataset.tab === 'TaiKhoanFB') { showGroups(); markDirty('Nhom'); } else fill('#gc', count()); }
     if (t.dataset.sched) act(null, () => api('toggleSchedule', { id: t.dataset.sched, enabled: t.checked }), t.checked ? 'Đã bật lịch.' : 'Đã tắt lịch.').then(() => reload().catch(() => {}));
+    if (t.name === 'repeat') $$('.rep select').forEach(x => { x.disabled = !t.checked; });
     if (t.id === 'range') { range = t.value; report(); }
     if (t.id === 'files') upload(t.files);
   });
