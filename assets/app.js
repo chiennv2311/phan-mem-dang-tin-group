@@ -8,8 +8,8 @@
   const MAINS = ['post', 'tpl', 'rep'];
   const RANGES = { today: 'Hôm nay', yesterday: 'Hôm qua', week: 'Tuần này', lastWeek: 'Tuần trước', month: 'Tháng này', lastMonth: 'Tháng trước', '3months': 'Trong vòng 3 tháng', year: 'Năm nay', lastYear: 'Năm trước' };
   const DAYS = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-  const REST = [10, 15, 20, 25, 30, 60, 120, 240].map(n => [n, n + ' phút']);
-  const TIMES = [...Array.from({ length: 10 }, (_, i) => [i + 1, i + 1 + ' lần']), [0, 'Cho đến khi tôi dừng']];
+  const REST = [30, 60, 120, 240].map(n => [n, n + ' phút']);
+  const TIMES = Array.from({ length: 10 }, (_, i) => [i + 1, i + 1 + ' lần']);
   const on = v => String(v) === 'true', opts = (l, v) => l.map(([k, t]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${t}</option>`).join('');
   const POST = { success: ['Đã đăng', ''], pending: ['Chờ duyệt', 'wait'], failed: ['Thất bại', 'bad'] };
   const ACC = { active: ['Đang đăng nhập', ''], logging_in: ['Chờ đăng nhập trên máy tính', 'wait'], logged_out: ['Đã đăng xuất', 'bad'], blocked: ['Bị Facebook hạn chế', 'bad'] };
@@ -137,7 +137,7 @@
   /** Lựa chọn lặp lại sẽ áp dụng cho các bài đang xem, dạng "phút nghỉ|số lần"; rỗng là không lặp. */
   const waiting = () => D.drafts.length && D.drafts.every(d => d.status === 'approved');
   const repeatOf = () => waiting() ? D.drafts[0].repeat || '' : on(D.settings.repeat) ? D.settings.repeatRest + '|' + D.settings.repeatTimes : '';
-  const repeatText = () => { const [r, n] = repeatOf().split('|'); return r ? `<p class="note"><b>Đang bật lặp lại:</b> sau mỗi lượt, nghỉ ${esc(r)} phút rồi đăng lại đúng các bài này, ${n === '0' ? 'cho đến khi bấm Dừng lại' : `thêm ${esc(n)} lần`}. Đổi trong mục Cài đặt.</p>` : ''; };
+  const repeatText = () => { const [r, n] = repeatOf().split('|'); return r ? `<p class="note"><b>Đang bật lặp lại:</b> sau mỗi lượt, nghỉ ${esc(r)} phút rồi đăng lại đúng các bài này, thêm ${esc(n)} lần. Đổi trong mục Cài đặt.</p>` : ''; };
 
   /* ---- Các trang ---- */
   const VIEW = {

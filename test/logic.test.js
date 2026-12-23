@@ -224,26 +224,35 @@ test('đăng nhập bằng tên và mật khẩu khai báo trên Sheet', () => {
 test('lặp lại lượt đăng: nghỉ đúng giờ, đủ số lần, chỉ bài đã duyệt, bỏ bài lỗi, dừng được', () => {
   const { be, u, w, must } = ready({ groups: 3, accounts: 1, templates: 1 }), st = () => JSON.parse(be.props.STATE), T0 = Date.now();
   be.sim.clock = T0; const qua = ph => { be.sim.clock += ph * 60000; must(w('poll')); };
-  const luu = (d = {}) => u('saveSettings', { settings: { delaySec: 30, alertEmail: 'chu@example.com', repeat: 'true', repeatRest: '10', repeatTimes: '2', ...d } });
-  assert.match(luu({ repeatRest: '5' }).error, /nghỉ/); assert.match(luu({ repeatTimes: '11' }).error, /Số lần/); assert.match(luu({ repeatTimes: '' }).error, /Số lần/); must(luu());
-  eq(Object.entries(must(u('bootstrap')).settings).filter(([k]) => k.startsWith('repeat')), [['repeat', 'true'], ['repeatRest', '10'], ['repeatTimes', '2']]);
+  const luu = (d = {}) => u('saveSettings', { settings: { delaySec: 30, alertEmail: 'chu@example.com', repeat: 'true', repeatRest: '30', repeatTimes: '2', ...d } });
+  assert.match(luu({ repeatRest: '25' }).error, /nghỉ/); assert.match(luu({ repeatTimes: '11' }).error, /Số lần/); assert.match(luu({ repeatTimes: '0' }).error, /Số lần/); assert.match(luu({ repeatTimes: '' }).error, /Số lần/); must(luu());
+  eq(Object.entries(must(u('bootstrap')).settings).filter(([k]) => k.startsWith('repeat')), [['repeat', 'true'], ['repeatRest', '30'], ['repeatTimes', '2']]);
   const duyet = (repeat, x = {}) => { const l = must(u('draftNew')).drafts; return u('draftApprove', { items: l.map(d => ({ id: d.id, content: 'Bài ' + d.groupId })), repeat, ...x }); };
   const luot = (xau = '') => { const out = []; for (let i = 0; i < 12; i++) { const c = must(w('claim')); if (c?.job) { out.push(c.job.groupId + ':' + c.job.content); must(w('result', { id: c.job.id, status: c.job.groupId === xau ? 'failed' : 'success', error: 'x' })); } else if (!c || st().restUntil > be.sim.clock) break; qua(0.6); } return out.sort(); };
-  assert.match(duyet('15|2').error, /vừa thay đổi/); must(duyet('10|2'));
-  assert.equal(luot('g1').length, 3); let s = must(u('status')); assert.equal(s.status, 'running'); assert.equal(s.round, 1); assert.ok(s.restUntil - be.sim.clock > 9 * 60000 && s.restUntil - be.sim.clock <= 10 * 60000);
-  qua(5); assert.ok(must(w('claim')).wait > 0); assert.equal(be.rows('BaiDang').length, 3);
+  assert.match(duyet('60|2').error, /vừa thay đổi/); must(duyet('30|2'));
+  assert.equal(luot('g1').length, 3); let s = must(u('status')); assert.equal(s.status, 'running'); assert.equal(s.round, 1); assert.ok(s.restUntil - be.sim.clock > 29 * 60000 && s.restUntil - be.sim.clock <= 30 * 60000);
+  qua(25); assert.ok(must(w('claim')).wait > 0); assert.equal(be.rows('BaiDang').length, 3);
   // tạm dừng trong lúc nghỉ thì không chạy, tiếp tục thì chạy
   must(u('pause')); qua(6); assert.equal(must(w('claim')), null); must(u('resume'));
-  assert.deepEqual(luot(), ['g0:Bài g0', 'g2:Bài g2']); assert.equal(st().round, 2); qua(10.1); assert.deepEqual(luot(), ['g0:Bài g0', 'g2:Bài g2']); assert.equal(st().status, 'idle'); assert.equal(must(u('status')).restUntil, 0);
+  assert.deepEqual(luot(), ['g0:Bài g0', 'g2:Bài g2']); assert.equal(st().round, 2); qua(30.1); assert.deepEqual(luot(), ['g0:Bài g0', 'g2:Bài g2']); assert.equal(st().status, 'idle'); assert.equal(must(u('status')).restUntil, 0);
   qua(30); assert.equal(must(w('claim')), null); assert.equal(be.rows('BaiDang').length, 7); assert.ok(be.rows('BaiDang').every(r => r.approvedBy));
-  // đến khi dừng: xoá nhóm thì lượt sau bỏ nhóm đó; bấm Dừng lúc nghỉ thì thôi hẳn
-  must(luu({ repeatTimes: '0' })); must(duyet('10|0')); for (let i = 0; i < 4; i++) { assert.equal(luot().length, 3); qua(10.1); }
+  // nhiều lượt: xoá nhóm thì lượt sau bỏ nhóm đó; bấm Dừng lúc nghỉ thì thôi hẳn
+  must(luu({ repeatTimes: '10' })); must(duyet('30|10')); for (let i = 0; i < 4; i++) { assert.equal(luot().length, 3); qua(30.1); }
   must(u('stop')); assert.equal(must(w('claim')), null); assert.equal(st().status, 'idle');
   // không gửi lựa chọn lặp (trang cũ) hoặc tắt: đăng một lượt; tắt vẫn nhớ lựa chọn
-  must(duyet('')); luot(); assert.equal(st().status, 'idle'); must(luu({ repeat: undefined, repeatRest: undefined, repeatTimes: undefined })); assert.equal(must(u('bootstrap')).settings.repeatTimes, '0'); assert.match(duyet('10|0').error, /vừa thay đổi/);
+  must(duyet('')); luot(); assert.equal(st().status, 'idle'); must(luu({ repeat: undefined, repeatRest: undefined, repeatTimes: undefined })); assert.equal(must(u('bootstrap')).settings.repeatTimes, '10'); assert.match(duyet('30|10').error, /vừa thay đổi/);
   // mọi bài lỗi thì không lặp; tài khoản ngừng thì báo và dừng
-  must(luu()); must(duyet('10|2')); for (let i = 0; i < 3; i++) { must(w('result', { id: must(w('claim')).job.id, status: 'failed', error: 'x' })); qua(0.6); } must(w('claim')); assert.equal(st().status, 'idle');
-  must(duyet('10|2')); luot(); be.get(`save_('TaiKhoanFB', rows_('TaiKhoanFB')[0], { status: 'blocked' })`); qua(10.1); must(w('claim')); assert.equal(st().status, 'idle'); assert.ok(be.rows('Loi').some(l => /dừng lặp lại/.test(l.message)));
+  must(luu()); must(duyet('30|2')); for (let i = 0; i < 3; i++) { must(w('result', { id: must(w('claim')).job.id, status: 'failed', error: 'x' })); qua(0.6); } must(w('claim')); assert.equal(st().status, 'idle');
+  must(duyet('30|2')); luot(); be.get(`save_('TaiKhoanFB', rows_('TaiKhoanFB')[0], { status: 'blocked' })`); qua(30.1); must(w('claim')); assert.equal(st().status, 'idle'); assert.ok(be.rows('Loi').some(l => /dừng lặp lại/.test(l.message)));
+});
+
+test('giá trị lặp lại lưu từ bản cũ (nghỉ 10 phút, đến khi dừng) được đưa về giới hạn mới', () => {
+  const { be, u, w, must } = ready({ groups: 1, accounts: 1, templates: 1 }), dat = o => be.get(`Object.entries(${JSON.stringify(o)}).forEach(([k, v]) => { const r = rows_('CaiDat').find(x => x.key === k); if (r) save_('CaiDat', r, { value: v }); else add_('CaiDat', [{ key: k, value: v }]); })`);
+  dat({ repeat: 'true', repeatRest: '10', repeatTimes: '0' }); const s = must(u('bootstrap')).settings; assert.equal(s.repeatRest, '30'); assert.equal(s.repeatTimes, '1');
+  const l = must(u('draftNew')).drafts; must(u('draftApprove', { repeat: '30|1', items: l.map(d => ({ id: d.id, content: 'x' })) }));
+  const st = () => JSON.parse(be.props.STATE); be.sim.clock = Date.now(); const dang = () => { must(w('poll')); let c = must(w('claim')); if (!c.job) { be.sim.clock += 2000; c = must(w('claim')); } must(w('result', { id: c.job.id, status: 'success' })); be.sim.clock += 40000; must(w('claim')); };
+  be.props.STATE = JSON.stringify({ ...st(), repeat: '10|0' }); dang(); assert.equal(st().status, 'idle'); // lượt cũ "đến khi dừng" thì thôi lặp
+  must(u('draftNew')); must(u('draftApprove', { repeat: '30|1', items: must(u('bootstrap')).drafts.map(d => ({ id: d.id, content: 'x' })) })); be.props.STATE = JSON.stringify({ ...st(), repeat: '10|1' }); dang(); assert.ok(st().restUntil - be.sim.clock > 29 * 60000);
 });
 
 test('duyệt chờ lịch giữ nguyên lựa chọn lặp lại; Sheet cũ được thêm cột', () => {

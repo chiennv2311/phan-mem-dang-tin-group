@@ -35,13 +35,13 @@ test('danh sách nhóm theo tài khoản đang chọn', { timeout: 60000 }, asyn
     // Cài đặt lặp lại: hai lựa chọn sau chỉ bật khi tích lựa chọn đầu; trang duyệt nói rõ sẽ lặp thế nào
     const muc = t => pg.locator('nav').getByRole('button', { name: t, exact: true }).click(), rest = pg.locator('[name=repeatRest]'), times = pg.locator('[name=repeatTimes]');
     await muc('Cài đặt'); assert.ok(await rest.isDisabled() && await times.isDisabled());
-    assert.deepEqual(await rest.locator('option').allInnerTexts(), [10, 15, 20, 25, 30, 60, 120, 240].map(n => n + ' phút')); assert.equal((await times.locator('option').allInnerTexts()).at(-1), 'Cho đến khi tôi dừng');
-    await pg.check('[name=repeat]'); assert.ok(await rest.isEnabled() && await times.isEnabled()); await rest.selectOption('15'); await times.selectOption('3'); await pg.click('#setform .main'); await pg.getByText('Đã lưu cài đặt').waitFor();
-    await pg.waitForTimeout(300); await pg.reload(); await pg.locator('#groups').waitFor(); await muc('Cài đặt'); assert.equal(await rest.inputValue(), '15'); assert.equal(await times.inputValue(), '3'); await pg.locator('.rep').scrollIntoViewIfNeeded();
+    assert.deepEqual(await rest.locator('option').allInnerTexts(), [30, 60, 120, 240].map(n => n + ' phút')); assert.equal((await times.locator('option').allInnerTexts()).at(-1), '10 lần'); assert.equal(await times.locator('option').count(), 10);
+    await pg.check('[name=repeat]'); assert.ok(await rest.isEnabled() && await times.isEnabled()); await rest.selectOption('60'); await times.selectOption('3'); await pg.click('#setform .main'); await pg.getByText('Đã lưu cài đặt').waitFor();
+    await pg.waitForTimeout(300); await pg.reload(); await pg.locator('#groups').waitFor(); await muc('Cài đặt'); assert.equal(await rest.inputValue(), '60'); assert.equal(await times.inputValue(), '3'); await pg.locator('.rep').scrollIntoViewIfNeeded();
     if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, 'dt-lap.png') });
     assert.ok(await pg.evaluate(() => document.documentElement.scrollHeight <= innerHeight)); await muc('Đăng bài');
     await pg.click('[data-do=start]'); if (await pg.locator('dialog[open] .main').count()) await pg.locator('dialog .main').click();
-    await pg.getByText('nghỉ 15 phút rồi đăng lại đúng các bài này, thêm 3 lần').waitFor(); await pg.locator('[data-do=approve]:enabled').click(); await pg.locator('#ctrl', { hasText: 'Lượt 1/4' }).waitFor();
+    await pg.getByText('nghỉ 60 phút rồi đăng lại đúng các bài này, thêm 3 lần').waitFor(); await pg.locator('[data-do=approve]:enabled').click(); await pg.locator('#ctrl', { hasText: 'Lượt 1/4' }).waitFor();
     be.props.STATE = JSON.stringify({ ...JSON.parse(be.props.STATE), restUntil: Date.now() + 9e5 });
     await pg.reload(); await pg.getByText('Đang nghỉ giữa hai lượt').waitFor(); await pg.getByText(/Lượt 2\/4 bắt đầu lúc \d\d:\d\d/).waitFor(); assert.ok(await pg.locator('[data-do=stop]').isEnabled());
     if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, 'dt-nghi.png') });

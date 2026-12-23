@@ -6,7 +6,7 @@ const CLIENT_ID = '1045186964567-ld7t6k9vhq4qe8tmbr51baq4uodn5tl2.apps.googleuse
 const TZ = 'Asia/Ho_Chi_Minh';
 const MAX_ACCOUNTS = 3, MAX_TEMPLATES = 3, MAX_IMAGES = 10, MIN_DELAY = 30;
 const PW_MIN = 8, PW_TRIES = 5, PW_WAIT_MIN = 15;
-const REST_MIN = [10, 15, 20, 25, 30, 60, 120, 240], MAX_REPEAT = 10; // số lần lặp 0 = cho đến khi người dùng dừng
+const REST_MIN = [30, 60, 120, 240], MAX_REPEAT = 10; // phút nghỉ giữa hai lượt, số lần lặp tối đa
 const SESSION_DAYS = 365, GRACE_MIN = 60, OFFLINE_MS = 90 * 1000;
 const DEFAULT_MODEL = 'gemini-flash-latest';
 
@@ -19,7 +19,7 @@ const TABS = {
   Anh: [['id', 'Mã'], ['templateId', 'Mã tin mẫu'], ['fileId', 'Mã file Drive'], ['name', 'Tên ảnh'], ['thumb', 'Ảnh thu nhỏ'], ['addedAt', 'Ngày thêm']],
   Lich: [['id', 'Mã'], ['name', 'Tên lịch'], ['time', 'Giờ'], ['days', 'Thứ (1=T2..7=CN)'], ['date', 'Ngày (nếu chạy 1 lần)'], ['enabled', 'Bật'], ['owner', 'Người đặt'], ['lastFired', 'Chạy gần nhất']],
   BaiDang: [['id', 'Mã bài'], ['runId', 'Mã lượt'], ['time', 'Thời gian'], ['status', 'Trạng thái'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung bài'], ['ai', 'AI viết lại'], ['error', 'Lỗi'], ['owner', 'Người đăng'], ['approvedBy', 'Người duyệt nội dung']],
-  BanNhap: [['id', 'Mã'], ['status', 'Trạng thái (writing, ready, approved)'], ['time', 'Thời gian'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung'], ['ai', 'AI viết lại'], ['note', 'Ghi chú'], ['owner', 'Người soạn'], ['repeat', 'Lặp lại (phút nghỉ|số lần, 0 = đến khi dừng)']],
+  BanNhap: [['id', 'Mã'], ['status', 'Trạng thái (writing, ready, approved)'], ['time', 'Thời gian'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung'], ['ai', 'AI viết lại'], ['note', 'Ghi chú'], ['owner', 'Người soạn'], ['repeat', 'Lặp lại (phút nghỉ|số lần)']],
   Loi: [['time', 'Thời gian'], ['kind', 'Loại'], ['owner', 'Người đăng'], ['message', 'Nội dung lỗi'], ['notified', 'Đã gửi email']],
   CaiDat: [['key', 'Mục'], ['value', 'Giá trị']],
   PhienDangNhap: [['hash', 'Mã băm phiên'], ['email', 'Email'], ['createdAt', 'Tạo lúc'], ['lastSeen', 'Dùng gần nhất'], ['via', 'Mã băm mật khẩu lúc đăng nhập']],
@@ -90,12 +90,15 @@ function one_(name, id, label) {
   return rows_(name).find(o => o.id === id) || fail_('Không tìm thấy ' + label + '. Hãy tải lại trang.');
 }
 function settings_() {
-  const s = { contactName: '', hotline: '', delaySec: String(MIN_DELAY), alertEmail: '', aiStyle: '', repeat: '', repeatRest: '10', repeatTimes: '1' };
+  const s = { contactName: '', hotline: '', delaySec: String(MIN_DELAY), alertEmail: '', aiStyle: '', repeat: '', repeatRest: '30', repeatTimes: '1' };
   rows_('CaiDat').forEach(r => { if (r.key in s && r.value !== '') s[r.key] = String(r.value); });
   s.delaySec = Math.max(MIN_DELAY, Number(s.delaySec) || MIN_DELAY);
+  if (REST_MIN.indexOf(Number(s.repeatRest)) < 0) s.repeatRest = '30'; // giá trị lưu từ bản cũ
+  if (!timesOk_(s.repeatTimes)) s.repeatTimes = '1';
   return s;
 }
 /* Lặp lại lượt đăng: chỉ đăng lại đúng những bài đã duyệt, đúng nhóm. Lựa chọn được chốt lúc duyệt, dạng "phút nghỉ|số lần". */
+const timesOk_ = v => /^\d{1,2}$/.test(v) && Number(v) >= 1 && Number(v) <= MAX_REPEAT;
 const repeatKey_ = s => yes_(s.repeat) ? s.repeatRest + '|' + s.repeatTimes : '';
 function repeatAsked_(want, rows) {
   const w = String(want || '');
@@ -427,7 +430,7 @@ const USER = {
     s.repeat = String(yes_(s.repeat));
     if (yes_(s.repeat)) {
       if (REST_MIN.indexOf(Number(s.repeatRest)) < 0) fail_('Thời gian nghỉ trước khi chạy lại không hợp lệ.');
-      if (!/^\d{1,2}$/.test(s.repeatTimes) || Number(s.repeatTimes) > MAX_REPEAT) fail_('Số lần lặp lại không hợp lệ.');
+      if (!timesOk_(s.repeatTimes)) fail_('Số lần lặp lại không hợp lệ.');
       keys.push('repeatRest', 'repeatTimes');
     }
     keys.forEach(k => {
@@ -526,8 +529,8 @@ function startApproved_(owner, list, more) {
 }
 /** Hết một lượt: nghỉ rồi đăng lại nếu người dùng đã chọn lặp, không thì kết thúc. */
 function endRound_(st, run) {
-  const rep = String(st.repeat || '').split('|').map(Number), more = st.repeat && (!rep[1] || st.round <= rep[1]) && run.some(r => r.approvedBy && (r.status === 'success' || r.status === 'pending'));
-  setState_(Object.assign(st, more ? { restUntil: Math.max(Date.now() + rep[0] * 60000, st.nextAt || 0) } : { status: 'idle' }));
+  const rep = String(st.repeat || '').split('|').map(Number), more = st.repeat && st.round <= Math.min(rep[1], MAX_REPEAT) && run.some(r => r.approvedBy && (r.status === 'success' || r.status === 'pending'));
+  setState_(Object.assign(st, more ? { restUntil: Math.max(Date.now() + Math.max(rep[0], REST_MIN[0]) * 60000, st.nextAt || 0) } : { status: 'idle' }));
 }
 /** Lượt kế tiếp: bỏ bài đã thất bại (tránh đăng trùng hoặc cố đăng vào nhóm không cho), tài khoản đã ngừng, nhóm và tin đã xoá. */
 function nextRound_(st, run) {
