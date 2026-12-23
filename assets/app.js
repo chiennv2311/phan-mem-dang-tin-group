@@ -81,6 +81,11 @@
       <nav aria-label="Menu chính">${Object.entries(PAGES).map(([k, v]) => `<button data-page="${k}" class="${MAINS.includes(k) ? '' : 'extra'}">${v}</button>`).join('')}<button class="more" data-do="more">Thêm</button></nav><main></main></div>`;
   }
   /** Cập nhật trạng thái định kỳ; chỉ vẽ lại phần thay đổi. */
+  /** Nhận trạng thái mới từ máy chủ nhưng giữ lựa chọn tài khoản vừa bấm mà chưa kịp lưu. */
+  function setStatus(s) {
+    if (dirty.has('TaiKhoanFB')) s.accounts.forEach(a => { const o = D.status.accounts.find(x => x.id === a.id); if (o) a.selected = o.selected; });
+    D.status = s;
+  }
   function tick() {
     clearTimeout(timer);
     timer = setTimeout(async () => {
@@ -88,17 +93,16 @@
         try {
           const s = await api('status');
           if (!D) return;
-          s.accounts.forEach(a => { const o = D.status.accounts.find(x => x.id === a.id); if (o && dirty.has('TaiKhoanFB')) a.selected = o.selected; });
           const before = JSON.stringify(D.status.accounts);
-          D.status = s;
-          if (page === 'post') { live(); if (before !== JSON.stringify(s.accounts)) fill('#accs', pickList('TaiKhoanFB')); }
+          setStatus(s);
+          if (page === 'post') { live(); if (before !== JSON.stringify(s.accounts)) { fill('#accs', pickList('TaiKhoanFB')); showGroups(); } }
           if (page === 'acc' && before !== JSON.stringify(s.accounts)) { D.groups = (await api('bootstrap')).groups; render(); }
         } catch { /* lần sau thử lại */ }
       }
       if (D) tick();
     }, D?.status.status === 'running' ? 8000 : 15000);
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && D) { api('status').then(s => { if (D) { D.status = s; if (page === 'post') live(); } }).catch(() => {}); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && D) { api('status').then(s => { if (D) { setStatus(s); if (page === 'post') { live(); fill('#accs', pickList('TaiKhoanFB')); showGroups(); } } }).catch(() => {}); } });
 
   /* ---- Lựa chọn (tự lưu) ---- */
   const dirty = new Map();
@@ -108,19 +112,23 @@
     const tabs = [...dirty.keys()];
     tabs.forEach(t => { clearTimeout(dirty.get(t)); });
     saving = saving.catch(() => {}).then(async () => {
-      for (const t of tabs) { await api('select', { tab: t, on: LIST[t]().filter(x => x.selected).map(x => x.id) }); dirty.delete(t); }
+      for (const t of tabs) { await api('select', { tab: t, on: (t === 'Nhom' ? picked() : LIST[t]().filter(x => x.selected)).map(x => x.id) }); dirty.delete(t); }
     });
     return saving;
   }
   const pickList = (tab, only = () => true) => LIST[tab]().filter(only).map(x => {
     const sub = tab === 'TaiKhoanFB' ? tag(ACC[x.status]) : tab === 'TinMau' ? `<span class="hint">${x.images.length} ảnh</span>` : '';
     return `<label class="item"><input type="checkbox" data-tab="${tab}" value="${esc(x.id)}" ${x.selected ? 'checked' : ''}><span class="t"><span>${esc(x.name)}</span>${sub}</span></label>`;
-  }).join('') || `<p class="empty">${{ TaiKhoanFB: 'Chưa có tài khoản nào. Thêm trong mục Tài khoản FB.', TinMau: 'Chưa có tin nào. Soạn trong mục Tin mẫu.', Nhom: filter ? 'Không có nhóm khớp.' : 'Chưa có nhóm nào. Thêm trong mục Nhóm.' }[tab]}</p>`;
+  }).join('') || `<p class="empty">${{ TaiKhoanFB: 'Chưa có tài khoản nào. Thêm trong mục Tài khoản FB.', TinMau: 'Chưa có tin nào. Soạn trong mục Tin mẫu.', Nhom: !D.status.accounts.some(a => a.selected) ? 'Hãy tích chọn tài khoản để hiện nhóm của tài khoản đó.' : filter ? 'Không có nhóm khớp.' : D.groups.length ? 'Tài khoản đang chọn chưa có nhóm nào. Bấm Quét nhóm trong mục Nhóm.' : 'Chưa có nhóm nào. Thêm trong mục Nhóm.' }[tab]}</p>`;
   const when = t => t.slice(0, 16).replace(/(\d+)-(\d+)-(\d+) (.*)/, '$4 ngày $3/$2/$1');
   const tag = ([t, c] = ['', '']) => `<span class="tag ${c}">${esc(t)}</span>`;
   const fill = (s, h) => { const e = $(s); if (e) e.innerHTML = h; };
-  const match = g => g.name.toLowerCase().includes(filter.toLowerCase());
-  const count = () => `${D.groups.filter(g => g.selected).length}/${D.groups.length}`;
+  // Trang Đăng bài chỉ hiện, đếm và lưu nhóm của các tài khoản đang được tích.
+  const ofPicked = g => D.status.accounts.some(a => a.selected && (g.accounts === '*' || g.accounts.split(',').includes(a.id)));
+  const picked = () => D.groups.filter(g => g.selected && ofPicked(g));
+  const match = g => ofPicked(g) && g.name.toLowerCase().includes(filter.toLowerCase());
+  const count = () => `${picked().length}/${D.groups.filter(ofPicked).length}`;
+  const showGroups = () => { fill('#groups', pickList('Nhom', match)); fill('#gc', count()); };
   const row = r => `<div class="item"><span class="t"><a href="${esc(r.groupUrl)}" target="_blank" rel="noopener">${esc(r.groupName)}</a><span class="hint">${esc(when(r.time))} · ${esc(r.accountName || '-')} · ${esc(r.templateName || '-')}</span>${r.error ? `<span>${esc(r.error)}</span>` : ''}</span>${tag(POST[r.status])}${r.content ? `<button class="link" data-do="view" data-id="${esc(r.id)}">Xem</button>` : ''}</div>`;
 
   /* ---- Các trang ---- */
@@ -304,6 +312,7 @@
     logout: async b => { if (await ask('Đăng xuất', 'Bài đang đăng vẫn tiếp tục chạy trên máy tính.', 'Đăng xuất')) { await act(b, () => api('logout')); signOut(); } },
     more: () => box('Mục khác', `<div style="margin:12px 0">${Object.keys(PAGES).filter(k => !MAINS.includes(k)).map(k => `<button class="pick" data-page="${k}">${PAGES[k]}</button>`).join('')}</div>`, [['Đóng']]),
     start: async b => {
+      if (D.groups.some(g => g.selected && !ofPicked(g))) markDirty('Nhom'); // bỏ các nhóm chọn từ trước của tài khoản không còn tích
       if (D.drafts.length && !await ask('Soạn lượt mới', `Đang có ${D.drafts.length} bài soạn trước đó. Soạn lại sẽ thay thế các bài này.`, 'Soạn mới')) return;
       if (D.old) return act(b, async () => { await flush(); await api('start'); D.status = await api('status'); live(); tick(); }, 'Đã bắt đầu. Apps Script chưa cập nhật nên chưa có bước duyệt bài.');
       act(b, async () => { await flush(); const r = await api('draftNew'); D.drafts = r.drafts; await go('review'); if (r.skipped) toast(`Bỏ qua ${r.skipped} nhóm chưa có tài khoản tham gia.`); writeDrafts(); });
@@ -331,7 +340,7 @@
     deluser: async b => { if (await ask('Xoá người dùng', b.dataset.id + ' sẽ bị đăng xuất ngay.', 'Xoá')) act(b, async () => { await api('removeUser', { email: b.dataset.id }); await reload(); }); },
   };
   const run = (b, a, msg) => act(b, async () => { await api(a); D.status = await api('status'); if (page === 'post') live(); }, msg);
-  function pickAll(on) { D.groups.filter(match).forEach(g => { g.selected = on; }); fill('#groups', pickList('Nhom', match)); fill('#gc', count()); markDirty('Nhom'); }
+  function pickAll(on) { D.groups.filter(match).forEach(g => { g.selected = on; }); showGroups(); markDirty('Nhom'); }
 
   const FORM = {
     tplform: f => ({ action: 'saveTemplate', data: { id: tplId === 'new' ? '' : tplId, name: f.get('name'), content: f.get('content') }, done: 'Đã lưu tin.', after: r => { tplId = r.id; draft = null; } }),
@@ -373,7 +382,7 @@
   });
   document.addEventListener('change', e => {
     const t = e.target;
-    if (t.dataset.tab) { LIST[t.dataset.tab]().find(x => x.id === t.value).selected = t.checked; markDirty(t.dataset.tab); fill('#gc', count()); }
+    if (t.dataset.tab) { LIST[t.dataset.tab]().find(x => x.id === t.value).selected = t.checked; markDirty(t.dataset.tab); if (t.dataset.tab === 'TaiKhoanFB') { showGroups(); markDirty('Nhom'); } else fill('#gc', count()); }
     if (t.dataset.sched) act(null, () => api('toggleSchedule', { id: t.dataset.sched, enabled: t.checked }), t.checked ? 'Đã bật lịch.' : 'Đã tắt lịch.').then(() => reload().catch(() => {}));
     if (t.id === 'range') { range = t.value; report(); }
     if (t.id === 'files') upload(t.files);
