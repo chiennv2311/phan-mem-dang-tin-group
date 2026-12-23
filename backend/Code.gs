@@ -6,6 +6,7 @@ const CLIENT_ID = '1045186964567-ld7t6k9vhq4qe8tmbr51baq4uodn5tl2.apps.googleuse
 const TZ = 'Asia/Ho_Chi_Minh';
 const MAX_ACCOUNTS = 3, MAX_TEMPLATES = 3, MAX_IMAGES = 10, MIN_DELAY = 30;
 const PW_MIN = 8, PW_TRIES = 5, PW_WAIT_MIN = 15;
+const DAY_MAX = 300, DAY_DEFAULT = 100; // số bài đăng mỗi ngày, cộng tất cả tài khoản Facebook
 const REST_MIN = [30, 60, 120, 240], MAX_REPEAT = 10; // phút nghỉ giữa hai lượt, số lần lặp tối đa
 const SESSION_DAYS = 365, GRACE_MIN = 60, OFFLINE_MS = 90 * 1000;
 const DEFAULT_MODEL = 'gemini-flash-latest';
@@ -90,9 +91,10 @@ function one_(name, id, label) {
   return rows_(name).find(o => o.id === id) || fail_('Không tìm thấy ' + label + '. Hãy tải lại trang.');
 }
 function settings_() {
-  const s = { contactName: '', hotline: '', delaySec: String(MIN_DELAY), alertEmail: '', aiStyle: '', repeat: '', repeatRest: '30', repeatTimes: '1' };
+  const s = { contactName: '', hotline: '', delaySec: String(MIN_DELAY), alertEmail: '', aiStyle: '', repeat: '', repeatRest: '30', repeatTimes: '1', maxPerDay: String(DAY_DEFAULT) };
   rows_('CaiDat').forEach(r => { if (r.key in s && r.value !== '') s[r.key] = String(r.value); });
   s.delaySec = Math.max(MIN_DELAY, Number(s.delaySec) || MIN_DELAY);
+  if (!dayOk_(s.maxPerDay)) s.maxPerDay = String(DAY_DEFAULT);
   if (REST_MIN.indexOf(Number(s.repeatRest)) < 0) s.repeatRest = '30'; // giá trị lưu từ bản cũ
   if (!timesOk_(s.repeatTimes)) s.repeatTimes = '1';
   return s;
@@ -105,6 +107,21 @@ function repeatAsked_(want, rows) {
   if (w && w !== repeatKey_(settings_()) && !rows.every(d => d.repeat === w)) fail_('Cài đặt lặp lại vừa thay đổi. Hãy tải lại trang và duyệt lại.');
   return w;
 }
+const dayOk_ = v => /^\d{1,3}$/.test(v) && Number(v) >= 1 && Number(v) <= DAY_MAX;
+/** Số bài đã đăng hôm nay, cộng tất cả tài khoản. Đếm riêng nên xoá dòng trong Sheet không làm giảm số này. */
+function usedToday_() {
+  const d = String(props_().getProperty('DEM_NGAY') || '').split('|'), today = now_().slice(0, 10);
+  if (d[0] === today) return Number(d[1]);
+  return d[0] ? 0 : rows_('BaiDang', 2000).filter(r => ['success', 'pending'].indexOf(r.status) >= 0 && String(r.time).slice(0, 10) === today).length; // lần đầu cập nhật: đếm từ Sheet
+}
+function countPost_() { props_().setProperty('DEM_NGAY', now_().slice(0, 10) + '|' + (usedToday_() + 1)); }
+/** Dừng hẳn lượt đăng, kể cả đang lặp lại, khi đủ số bài trong ngày. */
+function stopFull_(st, queued) {
+  queued.forEach(r => save_('BaiDang', r, { status: 'cancelled' }));
+  setState_(Object.assign(st, { status: 'idle' }));
+  logError_('post', st.owner, 'Đã đủ ' + settings_().maxPerDay + ' bài hôm nay nên phần mềm dừng đăng' + (queued.length ? ', bỏ qua ' + queued.length + ' nhóm còn lại' : '') + (st.repeat ? ' và dừng lặp lại' : '') + '.');
+}
+const isFull_ = () => usedToday_() >= Number(settings_().maxPerDay);
 function state_() { return JSON.parse(props_().getProperty('STATE') || '{"status":"idle"}'); }
 function setState_(s) { props_().setProperty('STATE', JSON.stringify(s)); return s; }
 function logError_(kind, owner, message) {
@@ -240,6 +257,7 @@ function status_() {
   const accounts = rows_('TaiKhoanFB').map(a => { const c = bool_(['selected'])(a); delete c.key; c.online = online_(a); return c; });
   return {
     status: st.status, startedAt: st.startedAt || '', owner: st.owner || '', nextAt: st.nextAt || 0,
+    today: { used: usedToday_(), max: Number(settings_().maxPerDay) },
     repeat: st.repeat || '', round: st.round || 1, restUntil: st.status === 'idle' ? 0 : st.restUntil || 0,
     total: run.length, done: n(['success', 'pending']), failed: n(['failed']), left: n(['queued', 'posting']),
     workerOnline: online_(null) || accounts.some(a => a.online),
@@ -288,6 +306,8 @@ const USER = {
     if (rows.some(d => !text[d.id])) fail_('Có bài đang trống nội dung.');
     if (rows.some(d => text[d.id].length > 8000)) fail_('Có bài dài quá 8.000 ký tự.');
     if (!q.wait && state_().status !== 'idle') fail_('Đang có một lượt đăng chưa kết thúc.');
+    const max = Number(settings_().maxPerDay), left = Math.max(0, max - usedToday_());
+    if (!q.wait && rows.length > left) fail_('Hôm nay còn đăng được ' + left + ' bài (tối đa ' + max + ' bài/ngày). Hãy bỏ bớt.');
     const repeat = repeatAsked_(q.repeat, rows);
     const ok = rows.map(d => Object.assign({}, d, { content: text[d.id], status: 'approved', time: now_(), repeat: repeat }));
     drop_('BanNhap', d => mail_(d.owner) === me);
@@ -427,6 +447,10 @@ const USER = {
     if (!(delay >= MIN_DELAY && delay <= 3600)) fail_('Khoảng cách giữa hai nhóm từ ' + MIN_DELAY + ' đến 3600 giây.');
     if (!isMail_(mail_(s.alertEmail))) fail_('Email nhận báo lỗi không hợp lệ.');
     const have = rows_('CaiDat'), fresh = [], keys = ['contactName', 'hotline', 'delaySec', 'alertEmail', 'aiStyle', 'repeat'];
+    if (s.maxPerDay !== undefined) { // trang cũ chưa có ô này thì giữ nguyên
+      if (!dayOk_(s.maxPerDay)) fail_('Số bài đăng tối đa trong 1 ngày từ 1 đến ' + DAY_MAX + '.');
+      keys.push('maxPerDay');
+    }
     s.repeat = String(yes_(s.repeat));
     if (yes_(s.repeat)) {
       if (REST_MIN.indexOf(Number(s.repeatRest)) < 0) fail_('Thời gian nghỉ trước khi chạy lại không hợp lệ.');
@@ -530,11 +554,13 @@ function startApproved_(owner, list, more) {
 /** Hết một lượt: nghỉ rồi đăng lại nếu người dùng đã chọn lặp, không thì kết thúc. */
 function endRound_(st, run) {
   const rep = String(st.repeat || '').split('|').map(Number), more = st.repeat && st.round <= Math.min(rep[1], MAX_REPEAT) && run.some(r => r.approvedBy && (r.status === 'success' || r.status === 'pending'));
+  if (more && isFull_()) return stopFull_(st, []);
   setState_(Object.assign(st, more ? { restUntil: Math.max(Date.now() + Math.max(rep[0], REST_MIN[0]) * 60000, st.nextAt || 0) } : { status: 'idle' }));
 }
 /** Lượt kế tiếp: bỏ bài đã thất bại (tránh đăng trùng hoặc cố đăng vào nhóm không cho), tài khoản đã ngừng, nhóm và tin đã xoá. */
 function nextRound_(st, run) {
   const ids = (tab, test) => rows_(tab).filter(test || (() => true)).map(x => x.id), accs = ids('TaiKhoanFB', a => a.status === 'active'), groups = ids('Nhom'), tpls = ids('TinMau');
+  if (isFull_()) return stopFull_(st, []);
   const again = run.filter(r => r.approvedBy && (r.status === 'success' || r.status === 'pending') && accs.indexOf(r.accountId) >= 0 && groups.indexOf(r.groupId) >= 0 && tpls.indexOf(r.templateId) >= 0);
   if (again.length) startApproved_(st.owner, shuffle_(again), { repeat: st.repeat, round: st.round + 1, nextAt: st.nextAt || 0 });
   else { setState_(Object.assign(st, { status: 'idle' })); logError_('post', st.owner, 'Đã dừng lặp lại vì không còn bài nào đăng tiếp được.'); }
@@ -568,6 +594,8 @@ function reserve_(who) {
     if (a && !isMine(a) && age < 15 * 60000) return { wait: 5000 };
     close_(r, { status: 'failed', error: 'Bị ngắt giữa chừng, không rõ đã lên bài chưa. Hãy kiểm tra nhóm.' });
   }
+  const queued = run.filter(x => x.status === 'queued');
+  if (queued.length && isFull_()) { stopFull_(st, queued); return null; }
   const groups = rows_('Nhom'), accounts = all.filter(a => yes_(a.selected) && a.status === 'active' && a.host !== 'ext'); // chưa duyệt thì chỉ máy trạm được đăng
   let waiting = false;
   const templates = rows_('TinMau').filter(t => yes_(t.selected));
@@ -672,6 +700,7 @@ const WORKER = {
         save_('BaiDang', r, Object.assign({ status: st.status === 'paused' && st.runId === r.runId ? 'queued' : 'cancelled' }, r.approvedBy ? {} : { accountId: '', accountName: '', templateId: '', templateName: '' }));
         return null;
       }
+      countPost_();
       save_('BaiDang', r, { content: w.text, ai: String(w.ai) });
       if (w.error && st.aiError !== w.error) { logError_('tech', r.owner, w.error); setState_(Object.assign(st, { aiError: w.error })); }
       return { job: { id: r.id, accountId: r.accountId, groupId: r.groupId, groupName: r.groupName, content: w.text, images: rows_('Anh').filter(i => i.templateId === r.templateId).map(i => i.id) } };

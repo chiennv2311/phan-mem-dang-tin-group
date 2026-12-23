@@ -56,6 +56,7 @@ Chỉ cài trên **một** máy. Nhật ký và ảnh chụp bài lỗi nằm tr
 - Bấm **Bắt đầu đăng bài**: AI soạn sẵn từng bài, người dùng sửa, bỏ hoặc duyệt rồi phần mềm mới đăng. **Duyệt, chờ lịch** giữ các bài đã duyệt cho lịch gần nhất, dùng một lần. Bài đăng qua tiện ích Chrome bắt buộc phải duyệt.
 - Mỗi lượt đăng một bài vào mỗi nhóm đã chọn, thứ tự nhóm ngẫu nhiên. Tài khoản và tin mẫu xoay vòng; lượt sau đổi tin trong cùng một nhóm.
 - **Lặp lại** (Cài đặt): hết một lượt, phần mềm nghỉ 30-240 phút rồi đăng lại đúng các bài đã duyệt vào đúng nhóm, 1-10 lần. Bấm Dừng lại để thôi lặp bất cứ lúc nào. Bài thất bại không đăng lại. Trong lúc đang lặp, lịch đăng khác phải chờ, quá 60 phút thì tính là lỡ. Chỉ áp dụng cho bài đã duyệt.
+- **Số bài đăng tối đa trong 1 ngày** (Cài đặt): mặc định 100, tối đa 300, cộng tất cả tài khoản Facebook, tính cả bài thất bại sau khi đã gửi sang Chrome. Đủ số này thì dừng lượt đăng và dừng lặp, sang ngày mới bấm đăng lại.
 - Hai nhóm cách nhau tối thiểu 30 giây, có thể tăng trong Cài đặt.
 - Bản AI làm mất hoặc thêm con số so với tin gốc sẽ bị loại; khi đó phần mềm đăng nguyên tin gốc.
 - Khi Facebook hạn chế hoặc đòi xác minh, tài khoản đó ngừng đăng ngay và chờ người dùng xử lý.

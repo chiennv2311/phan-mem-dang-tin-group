@@ -264,3 +264,20 @@ test('duyệt chờ lịch giữ nguyên lựa chọn lặp lại; Sheet cũ đ�
   be.sim.clock = Date.parse('2027-01-05T08:00:00+07:00'); must(u('addSchedule', { name: 'S', time: '08:30', days: ['1', '2', '3', '4', '5', '6', '7'] })); be.sim.clock += 31 * 60000; be.get('dinhKy()');
   assert.equal(JSON.parse(be.props.STATE).repeat, '30|1'); assert.equal(JSON.parse(be.props.STATE).status, 'running');
 });
+
+test('số bài tối đa trong 1 ngày: kiểm tra giá trị, cộng mọi tài khoản, dừng cả khi đang lặp, sang ngày đăng tiếp', () => {
+  const { be, u, w, must } = ready({ groups: 4, accounts: 2, templates: 1 }), st = () => JSON.parse(be.props.STATE), T0 = be.sim.clock = Date.parse('2027-01-05T08:00:00+07:00');
+  const luu = (n, d = {}) => u('saveSettings', { settings: { delaySec: 30, alertEmail: 'chu@example.com', maxPerDay: n, ...d } }), lap = { repeat: 'true', repeatRest: '30', repeatTimes: '10' };
+  must(w('poll')); assert.equal(must(u('bootstrap')).settings.maxPerDay, '100'); for (const n of ['0', '301', '', '1.5', 'abc', '-5']) assert.match(luu(n).error, /từ 1 đến 300/, n); must(luu('300')); must(luu(undefined)); assert.equal(must(u('bootstrap')).settings.maxPerDay, '300');
+  const duyet = (repeat = '', x = {}) => u('draftApprove', { items: must(u('draftNew')).drafts.map(d => ({ id: d.id, content: 'x' })), repeat, ...x });
+  const chay = () => { const nick = []; for (let i = 0; i < 40 && st().status === 'running'; i++) { be.sim.clock += st().restUntil > be.sim.clock ? 31 * 60000 : 40000; must(w('poll')); const c = must(w('claim')); if (c?.job) { nick.push(c.job.accountId); must(w('result', { id: c.job.id, status: nick.length === 2 ? 'failed' : 'success', error: 'x' })); } } return nick; };
+  must(luu('3')); assert.match(duyet().error, /còn đăng được 3 bài/);
+  must(luu('9', lap)); must(duyet('30|10')); const nick = chay(); assert.equal(nick.length, 9); assert.equal(new Set(nick).size, 2); assert.equal(st().status, 'idle'); // 4 + 3 + 2, rồi dừng
+  assert.deepEqual({ ...must(u('status')).today }, { used: 9, max: 9 }); assert.ok(be.rows('Loi').some(l => /Đã đủ 9 bài hôm nay.*bỏ qua 1 nhóm còn lại và dừng lặp lại/.test(l.message))); assert.equal(be.rows('BaiDang').filter(r => r.status === 'queued').length, 0);
+  assert.match(duyet().error, /còn đăng được 0 bài/);
+  // đủ đúng lúc hết lượt thì không nghỉ chờ lượt sau; chờ lịch: tới giờ mà đã đủ thì cũng không đăng
+  be.sim.clock = T0 + 864e5; must(w('poll')); assert.equal(must(u('status')).today.used, 0); must(luu('4', lap)); must(duyet('30|10')); assert.equal(chay().length, 4); assert.equal(st().status, 'idle'); assert.ok(!st().restUntil);
+  must(duyet('', { wait: true })); must(u('addSchedule', { name: 'S', time: '10:00', days: ['1', '2', '3', '4', '5', '6', '7'] })); be.sim.clock = Date.parse('2027-01-06T10:01:00+07:00'); must(w('poll')); assert.equal(st().status, 'running'); assert.equal(must(w('claim')), null); assert.equal(st().status, 'idle');
+  // bản mới cập nhật giữa ngày: đếm tiếp từ các bài đã có trong Sheet
+  delete be.props.DEM_NGAY; assert.equal(must(u('status')).today.used, 3);
+});
