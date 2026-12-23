@@ -195,3 +195,28 @@ test('duyệt chờ lịch: đăng một lần đúng giờ, hôm sau chưa duy�
   at('2026-12-22T08:31:00'); assert.equal(must(w('poll')).status, 'running'); must(u('stop'));
   at('2026-12-23T08:31:00'); assert.equal(must(w('poll')).status, 'idle'); assert.match(be.rows('Loi').at(-1).message, /phải được duyệt/);
 });
+
+test('đăng nhập bằng tên và mật khẩu khai báo trên Sheet', () => {
+  const { be, u, must } = ready(), users = () => be.rows('Users'), set = (i, col, v) => { be.tabs.Users.getRange(i + 2, col, 1, 1).setValues([[v]]); };
+  const vao = (username, password) => be.call({ action: 'loginUser', username, password });
+  // Sheet cũ chưa có hai cột: định kỳ tự thêm, dữ liệu giữ nguyên
+  be.tabs.Users.getRange(1, 6, 1, 2).setValues([['', '']]); be.get('dinhKy()');
+  assert.equal(be.tabs.Users.getRange(1, 7, 1, 1).getValues()[0][0], 'Mật khẩu'); assert.equal(users()[0].email, 'chu@example.com');
+  assert.equal(vao('', '').ok, false); assert.match(vao('mai', 'x').error, /không đúng/); assert.equal(vao('chu@example.com', '').ok, false);
+  must(u('addUser', { email: 'mai@example.com' })); assert.equal(users()[1].password, '');
+  set(1, 6, ' Mai '); set(1, 7, 'Mật khẩu 1');
+  const t = must(vao('mai', 'Mật khẩu 1')).token, saved = users()[1].password;
+  assert.match(saved, /^mh1\$\w+\$[0-9a-f]{64}$/); assert.equal(vao('mai', saved).ok, false); assert.equal(vao('mai', 'M?t kh?u 1').ok, false);
+  const d = must(be.call({ action: 'bootstrap', token: t })); assert.equal(d.me, 'mai@example.com'); assert.equal(JSON.stringify(d).includes('mh1$'), false); assert.equal(d.users[1].hasPw, true);
+  must(vao('MAI', 'Mật khẩu 1'));
+  // đổi mật khẩu: phiên cũ mất, phiên Gmail còn, định kỳ băm mật khẩu mới
+  const g = must(be.call({ action: 'login', idToken: 'mai@example.com' })).token;
+  set(1, 7, '00123456'); assert.equal(be.call({ action: 'status', token: t }).auth, true); assert.ok(be.call({ action: 'status', token: g }).ok);
+  be.get('dinhKy()'); assert.match(users()[1].password, /^mh1/); const t2 = must(vao('mai', '00123456')).token; assert.ok(be.call({ action: 'status', token: t2 }).ok);
+  // quá ngắn thì không cho vào; sai nhiều lần thì khoá kể cả gõ đúng, Gmail vẫn vào được
+  set(0, 6, 'chu'); set(0, 7, '1234'); be.get('dinhKy()'); assert.equal(users()[0].password, '1234'); assert.match(vao('chu', '1234').error, /ít nhất 8/);
+  for (let i = 0; i < 5; i++) assert.match(vao('mai', 'sai' + i).error, /không đúng/);
+  assert.match(vao('mai', '00123456').error, /quá 5 lần/); assert.ok(be.call({ action: 'login', idToken: 'mai@example.com' }).ok);
+  delete be.cache[Object.keys(be.cache).find(k => be.cache[k] === '5')]; must(vao('mai', '00123456'));
+  must(u('removeUser', { email: 'mai@example.com' })); assert.equal(be.call({ action: 'status', token: t2 }).auth, true); assert.equal(vao('mai', '00123456').ok, false);
+});

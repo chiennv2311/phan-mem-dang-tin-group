@@ -28,6 +28,7 @@ label.f > * { font-weight: normal; margin-top: 4px; }
 .login h1 { font-size: 24pt; }
 .login p { max-width: 430px; }
 .login .err { font-weight: bold; }
+#pwform { width: 300px; max-width: 100%; display: grid; gap: 12px; text-align: left; }
 @keyframes hello { from { transform: translateY(16px) scale(.85); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 

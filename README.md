@@ -25,21 +25,27 @@ Quyền "Bất kỳ ai" chỉ để trang web gọi được; mọi thao tác v�
 2. GitHub > **Settings > Pages**: Source chọn **Deploy from a branch**, nhánh `main`, thư mục `/ (root)`. Khi tên miền đã nhận, bật **Enforce HTTPS**.
 3. Google Cloud Console > **Credentials** > Client ID đang dùng: thêm `https://dangtin.maihome.net` vào **Authorized JavaScript origins**. Nếu ứng dụng ở chế độ Testing, thêm các email người dùng vào Test users.
 
-### 3. Gemini
+### 3. Đăng nhập bằng tên và mật khẩu (tuỳ chọn)
+Trong tab `Users` của Google Sheet, điền **Tên đăng nhập** và **Mật khẩu** (ít nhất 8 ký tự) vào dòng của người đó. Cột Email vẫn phải có, để biết ai đăng và gửi email báo lỗi.
+- Trong vòng 5 phút, mật khẩu trên Sheet tự đổi thành mã băm `mh1$...`. Quên thì gõ đè mật khẩu mới.
+- Đổi hoặc xoá mật khẩu thì các máy đã vào bằng mật khẩu cũ bị đăng xuất. Sai 5 lần thì tạm khoá tên đó 15 phút, Gmail vẫn vào được.
+- Bản cũ chưa có hai cột này: sau khi cập nhật `Code.gs`, cột tự xuất hiện trong 5 phút.
+
+### 4. Gemini
 Nhập key trong mục **Cài đặt** của phần mềm, hoặc dùng GitHub Secrets:
 1. **Settings > Secrets and variables > Actions**: tạo `GEMINI_API_KEY`, `GEMINI_MODEL`, `MA_KET_NOI`.
 2. **Actions > Đồng bộ Gemini > Run workflow**. Chạy lại mỗi khi sửa secret.
 
 Nơi nào lưu sau cùng thì giá trị đó được dùng.
 
-### 4. Tiện ích Chrome (cách nên dùng)
+### 5. Tiện ích Chrome (cách nên dùng)
 1. Trên Chrome máy tính đang đăng nhập Facebook, mở https://dangtin.maihome.net > **Tài khoản FB**, tải tiện ích và giải nén vào thư mục cố định.
 2. Mở `chrome://extensions`, bật **Chế độ dành cho nhà phát triển**, bấm **Tải tiện ích đã giải nén** và chọn thư mục đó.
 3. Tải lại trang, đặt tên gợi nhớ, bấm **Kết nối Facebook này**.
 
 Mỗi hồ sơ Chrome dùng một Facebook. Muốn thêm Facebook khác thì tạo hồ sơ Chrome mới và làm lại. Khi đăng, Chrome phải đang mở; mỗi bài mở một cửa sổ nhỏ rồi tự đóng. Máy không được ngủ.
 
-### 5. Máy trạm (chỉ khi muốn dùng cửa sổ đăng nhập riêng)
+### 6. Máy trạm (chỉ khi muốn dùng cửa sổ đăng nhập riêng)
 1. Trên máy Windows luôn bật: tải repo bằng **Code > Download ZIP** và giải nén vào thư mục cố định.
 2. Chạy `worker/cai-dat.bat`, dán mã kết nối.
 3. Tắt chế độ ngủ của máy và giữ phiên Windows đăng nhập (khoá màn hình vẫn được).

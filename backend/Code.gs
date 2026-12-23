@@ -5,12 +5,13 @@
 const CLIENT_ID = '1045186964567-ld7t6k9vhq4qe8tmbr51baq4uodn5tl2.apps.googleusercontent.com';
 const TZ = 'Asia/Ho_Chi_Minh';
 const MAX_ACCOUNTS = 3, MAX_TEMPLATES = 3, MAX_IMAGES = 10, MIN_DELAY = 30;
+const PW_MIN = 8, PW_TRIES = 5, PW_WAIT_MIN = 15;
 const SESSION_DAYS = 365, GRACE_MIN = 60, OFFLINE_MS = 90 * 1000;
 const DEFAULT_MODEL = 'gemini-flash-latest';
 
 // Thứ tự cột là cố định; tên hiển thị trên Sheet là phần tử thứ hai.
 const TABS = {
-  Users: [['email', 'Email'], ['name', 'Tên'], ['addedBy', 'Người thêm'], ['addedAt', 'Ngày thêm'], ['lastLogin', 'Đăng nhập gần nhất']],
+  Users: [['email', 'Email'], ['name', 'Tên'], ['addedBy', 'Người thêm'], ['addedAt', 'Ngày thêm'], ['lastLogin', 'Đăng nhập gần nhất'], ['username', 'Tên đăng nhập'], ['password', 'Mật khẩu']],
   TaiKhoanFB: [['id', 'Mã'], ['name', 'Tên gợi nhớ'], ['uid', 'Facebook UID'], ['status', 'Trạng thái'], ['selected', 'Dùng để đăng'], ['command', 'Lệnh chờ máy trạm'], ['note', 'Ghi chú'], ['addedBy', 'Người thêm'], ['addedAt', 'Ngày thêm'], ['host', 'Nơi chạy (ext = tiện ích Chrome)'], ['key', 'Mã băm khoá tiện ích']],
   Nhom: [['id', 'Mã nhóm'], ['name', 'Tên nhóm'], ['url', 'Link'], ['accounts', 'Tài khoản là thành viên'], ['selected', 'Chọn đăng'], ['addedAt', 'Ngày thêm']],
   TinMau: [['id', 'Mã'], ['name', 'Tên tin'], ['content', 'Nội dung'], ['selected', 'Dùng để đăng'], ['updatedBy', 'Người sửa'], ['updatedAt', 'Ngày sửa']],
@@ -20,7 +21,7 @@ const TABS = {
   BanNhap: [['id', 'Mã'], ['status', 'Trạng thái (writing, ready, approved)'], ['time', 'Thời gian'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung'], ['ai', 'AI viết lại'], ['note', 'Ghi chú'], ['owner', 'Người soạn']],
   Loi: [['time', 'Thời gian'], ['kind', 'Loại'], ['owner', 'Người đăng'], ['message', 'Nội dung lỗi'], ['notified', 'Đã gửi email']],
   CaiDat: [['key', 'Mục'], ['value', 'Giá trị']],
-  PhienDangNhap: [['hash', 'Mã băm phiên'], ['email', 'Email'], ['createdAt', 'Tạo lúc'], ['lastSeen', 'Dùng gần nhất']],
+  PhienDangNhap: [['hash', 'Mã băm phiên'], ['email', 'Email'], ['createdAt', 'Tạo lúc'], ['lastSeen', 'Dùng gần nhất'], ['via', 'Mã băm mật khẩu lúc đăng nhập']],
 };
 
 /* ---------- Tiện ích ---------- */
@@ -109,6 +110,7 @@ function doPost(e) {
     const q = JSON.parse(e.postData.contents);
     action = String(q.action || '');
     if (action === 'login') return out_({ ok: true, data: login_(q) });
+    if (action === 'loginUser') return out_({ ok: true, data: loginUser_(q) });
     if (Object.prototype.hasOwnProperty.call(WORKER, action)) {
       return out_({ ok: true, data: WORKER[action](q, workerAuth_(action, q)) });
     }
@@ -152,9 +154,52 @@ function login_(q) {
     const u = rows_('Users').find(x => mail_(x.email) === email);
     if (!u) fail_('Email ' + email + ' chưa được cấp quyền sử dụng phần mềm.');
     save_('Users', u, { name: u.name || t.name || '', lastLogin: now_() });
-    const token = Utilities.getUuid() + Utilities.getUuid();
-    add_('PhienDangNhap', [{ hash: hash_(token), email: email, createdAt: now_(), lastSeen: now_() }]);
-    return { token: token };
+    return newSession_(email, '');
+  });
+}
+function newSession_(email, via) {
+  const token = Utilities.getUuid() + Utilities.getUuid();
+  add_('PhienDangNhap', [{ hash: hash_(token), email: email, createdAt: now_(), lastSeen: now_(), via: via }]);
+  return { token: token };
+}
+
+/* Đăng nhập bằng tên và mật khẩu khai báo ở tab Users. Mật khẩu gõ trên Sheet được đổi thành mã băm; muốn đổi thì gõ đè mật khẩu mới. */
+const PW_TAG = 'mh1$';
+function pwHash_(salt, pw) {
+  const p = props_();
+  let pepper = p.getProperty('KHOA_MAT_KHAU'); // không nằm trên Sheet, nên lộ Sheet cũng không dò được mật khẩu
+  if (!pepper) p.setProperty('KHOA_MAT_KHAU', pepper = Utilities.getUuid() + Utilities.getUuid());
+  return PW_TAG + salt + '$' + hash_(pepper + ':' + salt + ':' + escape(pw.normalize('NFC')));
+}
+const isSealed_ = v => String(v).indexOf(PW_TAG) === 0;
+const viaOf_ = u => hash_(String(u.username).trim().toLowerCase() + ':' + u.password);
+function pwOk_(u, pw) {
+  const saved = String(u.password).trim();
+  if (!saved || !pw) return false;
+  return isSealed_(saved) ? pwHash_(saved.split('$')[1], pw) === saved : saved.normalize('NFC') === pw.normalize('NFC');
+}
+const sealPw_ = u => save_('Users', u, { password: pwHash_(id_(''), String(u.password).trim()) });
+/** Thêm hai cột cho Sheet cũ và băm các mật khẩu vừa gõ. */
+function sealUsers_() {
+  const n = TABS.Users.length;
+  if (sheet_('Users').getRange(1, 1, 1, n).getValues()[0][n - 1] !== TABS.Users[n - 1][1]) makeSheet_(book_(), 'Users');
+  rows_('Users').filter(u => !isSealed_(u.password) && String(u.password).trim().length >= PW_MIN).forEach(sealPw_);
+}
+function loginUser_(q) {
+  const name = String(q.username || '').trim().toLowerCase().slice(0, 100), pw = String(q.password || '').trim().slice(0, 200);
+  if (!name || !pw) fail_('Hãy nhập tên đăng nhập và mật khẩu.');
+  const cache = CacheService.getScriptCache(), key = 'SAI_' + hash_(escape(name)), tries = () => Number(cache.get(key) || 0);
+  const wait = 'Nhập sai quá ' + PW_TRIES + ' lần. Hãy thử lại sau ' + PW_WAIT_MIN + ' phút hoặc đăng nhập bằng Gmail.';
+  if (tries() >= PW_TRIES) fail_(wait);
+  return locked_(() => {
+    if (tries() >= PW_TRIES) fail_(wait);
+    const u = rows_('Users').find(x => String(x.username).trim().toLowerCase() === name && pwOk_(x, pw));
+    if (!u) { cache.put(key, String(tries() + 1), PW_WAIT_MIN * 60); fail_('Tên đăng nhập hoặc mật khẩu không đúng.'); }
+    if (pw.length < PW_MIN) fail_('Mật khẩu cần ít nhất ' + PW_MIN + ' ký tự. Hãy đổi mật khẩu trong tab Users của Google Sheet.');
+    cache.remove(key);
+    if (!isSealed_(u.password)) sealPw_(u);
+    save_('Users', u, { lastLogin: now_() });
+    return newSession_(mail_(u.email), viaOf_(u));
   });
 }
 function auth_(token) {
@@ -164,7 +209,7 @@ function auth_(token) {
   const today = now_().slice(0, 10);
   if (dayDiff_(String(s.lastSeen).slice(0, 10), today) > SESSION_DAYS) return null;
   const u = rows_('Users').find(x => mail_(x.email) === mail_(s.email));
-  if (!u) return null;
+  if (!u || (s.via && s.via !== viaOf_(u))) return null; // đổi hoặc xoá mật khẩu thì phiên cũ hết hiệu lực
   if (String(s.lastSeen).slice(0, 10) !== today) locked_(() => {
     const again = rows_('PhienDangNhap').find(x => x.hash === h);
     if (again) save_('PhienDangNhap', again, { lastSeen: now_() });
@@ -199,7 +244,7 @@ const USER = {
       templates: rows_('TinMau').map(bool_(['selected'])).map(t => Object.assign(t, { images: images.filter(i => i.templateId === t.id).map(i => ({ id: i.id, name: i.name, thumb: i.thumb })) })),
       groups: rows_('Nhom').map(bool_(['selected'])),
       schedules: rows_('Lich').map(bool_(['enabled'])),
-      users: rows_('Users').map(pub_),
+      users: rows_('Users').map(u => { const c = pub_(u); c.hasPw = !!(c.username && c.password); delete c.password; return c; }),
       drafts: drafts_(me).map(bool_(['ai'])),
       settings: Object.assign(settings_(), { hasKey: !!p.getProperty('GEMINI_API_KEY'), model: p.getProperty('GEMINI_MODEL') || DEFAULT_MODEL }),
     };
@@ -667,6 +712,7 @@ function dinhKy() {
     if (off && !p.getProperty('DA_BAO_MAT_MAY')) { logError_('tech', state_().owner, 'Tài khoản ' + off + ' mất kết nối hơn 10 phút trong khi đang có lượt đăng. Hãy kiểm tra máy tính, Chrome và mạng.'); p.setProperty('DA_BAO_MAT_MAY', '1'); }
     if (!off) p.deleteProperty('DA_BAO_MAT_MAY');
     sendErrors_();
+    sealUsers_();
   });
 }
 /** Gom lỗi thành một email: người quản trị nhận mọi lỗi, người đăng nhận lỗi tài khoản và lỗi đăng bài của mình. */

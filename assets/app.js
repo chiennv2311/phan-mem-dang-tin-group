@@ -39,7 +39,10 @@
   /* ---- Đăng nhập ---- */
   function login(msg = '') {
     app.innerHTML = `<section class="login"><img src="assets/icon.svg" alt=""><h1>Mai Home Auto</h1>
-      <p>Xin chào! Đăng nhập Gmail đã được cấp quyền để bắt đầu.</p><div id="g"></div><p class="err" role="alert">${esc(msg)}</p></section>`;
+      <p>Xin chào! Đăng nhập để bắt đầu.</p>
+      <form id="pwform"><label class="f">Tên đăng nhập<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100" required></label>
+      <label class="f">Mật khẩu<input name="password" type="password" autocomplete="current-password" maxlength="200" required></label><button class="main">Đăng nhập</button></form>
+      <p class="or">hoặc dùng Gmail đã được cấp quyền</p><div id="g"></div><p class="err" role="alert">${esc(msg)}</p></section>`;
     if (!CFG.API_URL) { $('.err').textContent = 'Phần mềm chưa được nối với máy chủ dữ liệu. Hãy điền API_URL trong file config.js.'; return; }
     const show = () => {
       google.accounts.id.initialize({ client_id: CFG.CLIENT_ID, callback: onGoogle });
@@ -51,13 +54,18 @@
     s.onerror = () => { if ($('.err')) $('.err').textContent = 'Không tải được nút đăng nhập Google. Hãy kiểm tra mạng rồi tải lại trang.'; };
     document.head.append(s);
   }
-  async function onGoogle(r) {
+  const onGoogle = r => enter('login', { idToken: r.credential });
+  async function enter(action, data) {
+    const b = $('#pwform button'); b.disabled = true;
     $('.err').textContent = 'Đang đăng nhập...';
     try {
-      token = (await api('login', { idToken: r.credential })).token;
+      token = (await api(action, data)).token;
       localStorage.setItem(KEY, token);
       await open();
-    } catch (e) { if ($('.err')) $('.err').textContent = e.message; }
+    } catch (e) {
+      if ($('.err')) $('.err').textContent = action === 'loginUser' && e.message === 'Thao tác không hợp lệ.' ? 'Đăng nhập bằng mật khẩu chưa được bật: Apps Script cần cập nhật bản mới.' : e.message;
+      b.disabled = false;
+    }
   }
   async function open() {
     app.innerHTML = '<p class="boot">Đang tải dữ liệu...</p>';
@@ -163,7 +171,7 @@
       <div><b>Lặp lại vào</b><div class="days" style="margin-top:6px">${DAYS.slice(1).map((d, i) => `<label><input type="checkbox" name="days" value="${i + 1}" checked>${d}</label>`).join('')}</div></div>
       <label class="f">Hoặc chạy một lần vào ngày <span class="hint">(bỏ chọn hết các thứ ở trên)</span><input type="date" name="date"></label><p>Đến giờ, phần mềm đăng các bài anh/chị đã bấm <b>Duyệt, chờ lịch</b>. Mỗi lượt duyệt dùng cho một lần chạy. Chưa duyệt thì phần mềm gửi email nhắc và không đăng bằng tiện ích Chrome.</p><div class="foot"><button class="main">Lưu lịch</button></div></form></section></div>`,
 
-    user: () => `<div class="page p-two"><section class="card"><h2>Người dùng (${D.users.length})</h2><div class="scroll">${D.users.map(u => `<div class="item"><span class="t"><b>${esc(u.email)}</b><span class="hint">${esc(u.name)} ${u.lastLogin ? '· Đăng nhập ' + esc(when(u.lastLogin)) : '· Chưa đăng nhập'}</span></span>${u.email === D.me ? tag(['Đang dùng', '']) : `<button class="link" data-do="deluser" data-id="${esc(u.email)}">Xoá</button>`}</div>`).join('')}</div></section>
+    user: () => `<div class="page p-two"><section class="card"><h2>Người dùng (${D.users.length})</h2><div class="scroll">${D.users.map(u => `<div class="item"><span class="t"><b>${esc(u.email)}</b><span class="hint">${u.hasPw ? 'Tên đăng nhập: ' + esc(u.username) + ' · ' : ''}${esc(u.name)} ${u.lastLogin ? '· Đăng nhập ' + esc(when(u.lastLogin)) : '· Chưa đăng nhập'}</span></span>${u.email === D.me ? tag(['Đang dùng', '']) : `<button class="link" data-do="deluser" data-id="${esc(u.email)}">Xoá</button>`}</div>`).join('')}</div></section>
       <section class="card"><h2>Cấp quyền cho Gmail mới</h2><form class="form" id="userform"><label class="f">Email<input type="email" name="email" required></label><label class="f">Tên<input name="name" maxlength="80"></label><p>Mọi người dùng đều có quyền quản trị.</p><div class="foot"><button class="main">Thêm người dùng</button></div></form></section></div>`,
 
     set: () => { const s = D.settings; return `<form class="page p-two" id="setform"><section class="card"><h2>Thông tin đăng bài</h2><div class="scroll form"><div class="cols"><label class="f">Tên liên hệ<input name="contactName" value="${esc(s.contactName)}"></label><label class="f">Số hotline<input name="hotline" type="tel" value="${esc(s.hotline)}"></label></div>
@@ -334,6 +342,7 @@
     setform: f => ({ action: 'saveSettings', data: { settings: Object.fromEntries(f) }, done: 'Đã lưu cài đặt.' }),
   };
   document.addEventListener('submit', e => {
+    if (e.target.id === 'pwform') { e.preventDefault(); if (CFG.API_URL) enter('loginUser', Object.fromEntries(new FormData(e.target))); return; }
     if (e.target.id === 'extform') {
       e.preventDefault();
       const name = new FormData(e.target).get('name');

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function backend() {
-  const tabs = {}, props = {}, files = {}, mails = [], sim = { gemini: 'ok', clock: null, calls: 0 };
+  const tabs = {}, props = {}, files = {}, mails = [], cache = {}, sim = { gemini: 'ok', clock: null, calls: 0 };
   const sheet = name => {
     const d = []; let max = 1000;
     return {
@@ -28,6 +28,7 @@ export function backend() {
     console: { log() {}, warn() {}, error() {} }, Date: SimDate,
     SpreadsheetApp: { getActiveSpreadsheet: () => book, openById: () => book, flush() {} },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { props[k] = String(v); }, deleteProperty: k => { delete props[k]; } }) },
+    CacheService: { getScriptCache: () => ({ get: k => cache[k] ?? null, put: (k, v) => { cache[k] = v; }, remove: k => { delete cache[k]; } }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     Utilities: {
       getUuid: () => crypto.randomUUID(), DigestAlgorithm: { SHA_256: 1 }, computeDigest: (_, s) => [...crypto.createHash('sha256').update(s).digest()].map(b => b > 127 ? b - 256 : b),
@@ -54,7 +55,7 @@ export function backend() {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'backend/Code.gs'), 'utf8'), ctx);
   const get = s => vm.runInContext(s, ctx);
   get('caiDatLanDau()');
-  return { sim, props, mails, files, get, call: q => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(q) } })), rows: t => get(`rows_('${t}')`) };
+  return { sim, props, cache, tabs, mails, files, get, call: q => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(q) } })), rows: t => get(`rows_('${t}')`) };
 }
 
 const FB = id => `<!DOCTYPE html><meta charset=utf-8><body>
