@@ -63,7 +63,7 @@ const FB = id => `<!DOCTYPE html><meta charset=utf-8><body>
 const b=m.querySelector('[role=textbox]');b.oninput=()=>d.setAttribute('aria-disabled',b.innerText.trim()?'false':'true');
 p.onclick=()=>{const f=document.createElement('input');f.type='file';f.multiple=true;f.hidden=true;m.firstChild.append(f)};
 d.onclick=async()=>{const f=m.querySelector('input');await fetch('/fbpost',{method:'POST',body:JSON.stringify({group:'${id}',text:b.innerText,files:f?f.files.length:0})});
-${id === 'bichan' ? "m.innerHTML='<div role=alertdialog>Bạn tạm thời bị chặn đăng bài</div>'" : id === 'choduyet' ? "m.innerHTML='<div role=alert>Bài viết của bạn đang chờ phê duyệt</div>'" : "m.innerHTML=''"}}}</script>`;
+${id === 'treo' ? "m.firstChild.append(Object.assign(document.createElement('div'),{role:'alert',textContent:'Hãy xác nhận trước khi đăng'}))" : id === 'bichan' ? "m.innerHTML='<div role=alertdialog>Bạn tạm thời bị chặn đăng bài</div>'" : id === 'choduyet' ? "m.innerHTML='<div role=alert>Bài viết của bạn đang chờ phê duyệt</div>'" : "m.innerHTML=''"}}}</script>`;
 
 export function server(be, port = 0) {
   const posts = [];

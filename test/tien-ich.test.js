@@ -16,11 +16,16 @@ test('dấu hiệu nhận diện của tiện ích và máy trạm giống nhau'
 test('tien-ich.zip khớp thư mục extension', async () => {
   for (const f of await fs.readdir(path.join(ROOT, 'extension'))) assert.deepEqual(execFileSync('unzip', ['-p', path.join(ROOT, 'tien-ich.zip'), 'mai-home-auto-tien-ich/' + f]), await fs.readFile(path.join(ROOT, 'extension', f)), f);
 });
+test('phiên bản tiện ích trên web khớp manifest', async () => {
+  const v = JSON.parse(await fs.readFile(path.join(ROOT, 'extension/manifest.json'), 'utf8')).version;
+  assert.ok((await fs.readFile(path.join(ROOT, 'assets/app.js'), 'utf8')).includes(`EXT_VERSION = '${v}'`));
+});
 test('kết nối Facebook sẵn có trong Chrome rồi đăng bài', { timeout: 100000 }, async () => {
   const be = backend(), sv = await server(be), dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mha-ext-')), ex = path.join(dir, 'ext');
   await fs.cp(path.join(ROOT, 'extension'), ex, { recursive: true });
   const edit = async (f, ...p) => { let s = await fs.readFile(path.join(ex, f), 'utf8'); for (const [a, b] of p) { assert.ok(s.includes(a)); s = s.replace(a, b); } await fs.writeFile(path.join(ex, f), s); };
   await edit('nen.js', ["'https://www.facebook.com'", `'${sv.url}/fb'`]);
+  await edit('facebook.js', ['}, 90000)', '}, 4000)']);
   await edit('manifest.json', ['https://www.facebook.com/*', 'http://127.0.0.1/*'], ['https://dangtin.maihome.net/*', 'http://127.0.0.1/*']);
   const ctx = await chromium.launchPersistentContext(path.join(dir, 'p'), { executablePath: process.env.CHROME || '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--disable-extensions-except=' + ex, '--load-extension=' + ex], ignoreDefaultArgs: ['--disable-extensions'] });
   const errors = [];
@@ -51,12 +56,15 @@ test('kết nối Facebook sẵn có trong Chrome rồi đăng bài', { timeout:
     await sw.evaluate(() => tick()); assert.equal(JSON.parse(be.props.STATE).status, 'running'); // còn trong 30 giây giãn cách
     be.props.STATE = '{"status":"idle"}';
     assert.equal((await one('choduyet')).status, 'pending'); be.props.STATE = '{"status":"idle"}';
+    be.get(`mergeGroups_([{ id: 'treo', name: 'treo' }], '*', true)`);
+    const stuck = (await one('treo')).error; be.props.STATE = '{"status":"idle"}';
+    assert.match(stuck, /không xác nhận.*Hãy xác nhận trước khi đăng.*Cửa sổ: hiển thị bình thường/); assert.ok(!stuck.includes('72m2'), stuck);
     // đổi sang Facebook khác: không được đăng nhầm
     const n = sv.posts.length; await sw.evaluate(async () => { const { link } = await chrome.storage.local.get('link'); globalThis.old = link; await chrome.storage.local.set({ link: { ...link, uid: '999' } }); });
     assert.match((await one('hanoi')).error, /Facebook khác/); assert.equal(sv.posts.length, n); assert.equal(be.rows('TaiKhoanFB')[0].status, 'logged_out');
     await sw.evaluate(() => chrome.storage.local.set({ link: globalThis.old }));
     be.get(`save_('TaiKhoanFB', rows_('TaiKhoanFB')[0], { command: 'login' })`); await sw.evaluate(() => tick()); assert.equal(be.rows('TaiKhoanFB')[0].status, 'active');
-    be.get(`save_('TaiKhoanFB', rows_('TaiKhoanFB')[0], { command: 'scan' })`); await sw.evaluate(() => tick()); assert.equal(be.rows('Nhom').length, 6);
+    be.get(`save_('TaiKhoanFB', rows_('TaiKhoanFB')[0], { command: 'scan' })`); await sw.evaluate(() => tick()); assert.equal(be.rows('Nhom').length, 7);
     be.props.STATE = '{"status":"idle"}'; assert.match((await one('bichan')).error, /hạn chế/); assert.equal(be.rows('TaiKhoanFB')[0].status, 'blocked');
     assert.equal(ctx.pages().length, 2); // các cửa sổ đăng bài đã tự đóng
     be.get(`removeAccount_(rows_('TaiKhoanFB')[0])`); await sw.evaluate(() => safeTick());

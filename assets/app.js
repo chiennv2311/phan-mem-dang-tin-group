@@ -165,6 +165,7 @@
   const cmd = (a, c, t) => `<button data-do="cmd" data-cmd="${c}" data-id="${esc(a.id)}" ${a.command && !(a.command === 'login' && c === 'delete') ? 'disabled' : ''}>${t}</button>`;
   const full = () => D.status.accounts.length >= 3 ? 'disabled' : '';
   /* Tiện ích Chrome: trao đổi qua cầu nối cau-noi.js mà tiện ích gắn vào trang này. */
+  const EXT_VERSION = '1.1.0'; // phải trùng extension/manifest.json
   let extId = null;
   const hasExt = () => !!document.documentElement.dataset.mhaExt;
   function ext(type, data = {}, ms = 60000) {
@@ -177,9 +178,10 @@
   }
   function browserBox() {
     if (!hasExt()) return `<ol class="steps"><li><a href="tien-ich.zip" download>Tải tiện ích</a> và giải nén vào thư mục cố định.</li><li>Mở <b>chrome://extensions</b>, bật <b>Chế độ dành cho nhà phát triển</b>.</li><li>Bấm <b>Tải tiện ích đã giải nén</b>, chọn thư mục vừa giải nén.</li><li>Tải lại trang này.</li></ol><p>Chỉ làm trên Chrome máy tính đang đăng nhập Facebook.</p>`;
+    const old = document.documentElement.dataset.mhaExt !== EXT_VERSION ? `<p><b>Tiện ích có bản mới ${EXT_VERSION}.</b></p><ol class="steps"><li><a href="tien-ich.zip" download>Tải bản mới</a>, giải nén và chép đè vào đúng thư mục tiện ích cũ.</li><li>Mở <b>chrome://extensions</b>, bấm nút tải lại (mũi tên tròn) ở ô Mai Home Auto.</li><li>Tải lại trang này.</li></ol>` : '';
     const a = D.status.accounts.find(x => x.id === extId);
-    if (a) return `<p>Chrome này đã kết nối với <b>${esc(a.name)}</b>.</p><p>Muốn thêm Facebook khác: tạo hồ sơ Chrome mới, đăng nhập Facebook đó và cài tiện ích tương tự.</p>`;
-    return `<form class="form" id="extform"><label class="f">Tên gợi nhớ<input name="name" maxlength="60" required placeholder="Ví dụ: Facebook Mai"></label><p>Giữ Chrome mở khi đăng bài. Mỗi bài sẽ mở một cửa sổ nhỏ rồi tự đóng.</p><div class="foot"><button class="main" ${full()}>Kết nối Facebook này</button></div></form>`;
+    if (a) return old + `<p>Chrome này đã kết nối với <b>${esc(a.name)}</b>.</p><p>Muốn thêm Facebook khác: tạo hồ sơ Chrome mới, đăng nhập Facebook đó và cài tiện ích tương tự.</p>`;
+    return old + `<form class="form" id="extform"><label class="f">Tên gợi nhớ<input name="name" maxlength="60" required placeholder="Ví dụ: Facebook Mai"></label><p>Giữ Chrome mở khi đăng bài. Mỗi bài sẽ mở một cửa sổ nhỏ rồi tự đóng.</p><div class="foot"><button class="main" ${full()}>Kết nối Facebook này</button></div></form>`;
   }
   const online = () => D.status.workerOnline ? 'Nơi chạy: đang kết nối.' : 'Nơi chạy: chưa kết nối. Hãy bật máy tính và mở Chrome.';
   const members = g => g.accounts === '*' ? 'Tất cả tài khoản' : g.accounts.split(',').map(i => D.status.accounts.find(a => a.id === i)?.name).filter(Boolean).join(', ') || 'Chưa gán tài khoản';

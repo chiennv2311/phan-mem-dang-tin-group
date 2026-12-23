@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Mai Home Auto",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Đăng tin lên nhóm Facebook bằng chính tài khoản đang đăng nhập trên Chrome này.",
   "minimum_chrome_version": "120",
   "permissions": ["alarms", "storage", "scripting", "offscreen"],

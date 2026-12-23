@@ -20,6 +20,18 @@ globalThis.MHA ||= (() => {
   const notices = skip => [...document.querySelectorAll('[role=dialog],[role=alert],[role=alertdialog]')].map(e => e.innerText).join('\n').replace(skip, '');
   const opener = () => button(ND.moSoanBai)[0];
 
+  /** Mô tả những gì đang thấy trên màn hình khi bài lỗi, để biết nguyên nhân thật. Bỏ nội dung bài đăng ra. */
+  let wasHidden = false;
+  function detail(text = '') {
+    const lines = new Set(text.split('\n').map(s => s.trim()).filter(Boolean)), out = new Set();
+    document.querySelectorAll('[role=dialog],[role=alertdialog],[role=alert],[role=status]').forEach(e => {
+      if (seen(e)) e.innerText.split('\n').map(s => s.trim()).filter(s => s.length > 1 && !lines.has(s)).forEach(s => out.add(s));
+    });
+    const shown = [...out].join(' / ').slice(0, 280);
+    return ` [Facebook hiện: ${shown || 'không có thông báo'}] [Cửa sổ: ${hidden() ? 'đang bị che hoặc khoá màn hình' : wasHidden ? 'có lúc bị che' : 'hiển thị bình thường'}]`;
+  }
+  const hidden = () => { const h = document.visibilityState === 'hidden'; wasHidden ||= h; return h; };
+
   /** Đúng tài khoản đã kết nối thì trả về UID. */
   function check(uid) {
     if (/checkpoint/i.test(location.href)) stop('Facebook yêu cầu xác minh tài khoản. Hãy mở Facebook trên Chrome để xử lý.', 'blocked');
@@ -55,22 +67,23 @@ globalThis.MHA ||= (() => {
   async function post(text, images) {
     text = text.replace(/\r/g, '');
     const open = await until(opener, 15000);
-    if (!open) stop('Không thấy ô viết bài. Có thể tài khoản chưa là thành viên, nhóm không cho đăng, hoặc Facebook đổi giao diện.');
+    if (!open && button(/^(tham gia nhóm|join group)$/i).length) stop('Tài khoản chưa là thành viên nhóm này, chưa đăng.');
+    if (!open) stop('Không thấy ô viết bài, chưa đăng. Có thể nhóm không cho đăng hoặc Facebook đổi giao diện.' + detail());
     open.click();
     const el = await until(box, 20000);
-    if (!el) stop('Facebook không mở ô viết bài.');
+    if (!el) stop('Facebook không mở ô viết bài, chưa đăng.' + detail());
     const dialog = el.closest('[role=dialog]');
     await sleep(800);
     await type(el, text);
     if (images.length) await attach(dialog, images);
     const send = await until(() => button(ND.nutDang, dialog).filter(b => b.getAttribute('aria-disabled') !== 'true' && !b.disabled).pop(), 60000);
-    if (!send) stop('Nút Đăng không sáng lên sau 60 giây.');
+    if (!send) stop('Nút Đăng không sáng lên sau 60 giây, chưa đăng.' + detail(text));
     if (!flat(el.innerText).includes(flat(text))) stop('Nội dung nhập vào ô viết bài không khớp, đã dừng trước khi đăng.');
     send.click();
     // Từ đây không bao giờ thử lại, để tránh đăng trùng.
     const blocked = () => { if (ND.biChan.test(notices(text))) stop('Facebook đang hạn chế tài khoản này đăng bài.', 'blocked'); };
-    const closed = await until(() => { blocked(); return !dialog.isConnected || !seen(dialog); }, 90000);
-    if (!closed) stop('Đã bấm Đăng nhưng Facebook không xác nhận. Hãy kiểm tra lại trong nhóm.');
+    const closed = await until(() => { hidden(); blocked(); return !dialog.isConnected || !seen(dialog); }, 90000);
+    if (!closed) stop('Đã bấm Đăng nhưng Facebook không xác nhận. Hãy kiểm tra lại trong nhóm.' + detail(text));
     await sleep(3000);
     blocked();
     return ND.choDuyet.test(document.body.innerText) ? 'pending' : 'success';
@@ -89,6 +102,5 @@ globalThis.MHA ||= (() => {
     }
     return [...found.values()];
   }
-  const hidden = () => document.visibilityState === 'hidden';
   return { check, ready, post, scan, hidden };
 })();

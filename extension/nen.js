@@ -62,7 +62,12 @@ async function post(j) {
       await loaded(tab);
       await call(tab, 'check', l.uid);
     }
-    return call(tab, 'post', j.content, images);
+    // Cửa sổ bị che thì Chrome ngừng vẽ và khung soạn bài đứng yên: đưa lên trước, tối đa 3 lần mỗi bài.
+    let raised = 0;
+    const watch = setInterval(async () => {
+      if (raised < 3 && await call(tab, 'hidden').catch(() => false)) { raised++; await chrome.windows.update((await chrome.tabs.get(tab)).windowId, { focused: true }).catch(() => {}); }
+    }, 8000);
+    try { return await call(tab, 'post', j.content, images); } finally { clearInterval(watch); }
   });
 }
 async function command(c) {
