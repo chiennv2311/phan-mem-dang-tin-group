@@ -35,14 +35,14 @@ test('từ đăng nhập tới báo cáo', { timeout: 240000 }, async () => {
     for (const n of ['Facebook Mai', 'Facebook Chiến']) { await pg.locator('details:not([open]) summary').click(); await pg.fill('#accform [name=name]', n); await pg.click('#accform button'); await pg.locator('.item', { hasText: n }).first().waitFor(); }
     await pg.waitForFunction(() => document.querySelectorAll('.tag').length === 2 && [...document.querySelectorAll('.tag')].every(t => t.textContent === 'Đang đăng nhập'), null, { timeout: 40000 }); await shot('02-tai-khoan');
 
-    await nav('Tin mẫu');
+    await nav('Tin đăng');
     const img = await pg.screenshot();
     for (const [n, c] of [['Căn hộ 2 ngủ Cầu Giấy', 'Bán căn hộ 72m2, 2 phòng ngủ.\nGiá 3,5 tỷ, sổ đỏ chính chủ.\n\n#canho #caugiay\nLiên hệ {ten}: {hotline}'], ['Nhà phố An Khánh', 'Nhà 5 tầng 60m2, giá 8,2 tỷ <b>mặt đường</b>.\nÔ tô đỗ cửa.']]) {
       await pg.click('[data-tpl=new]'); await pg.fill('#tplform [name=name]', n); await pg.fill('#tplform textarea', c); await pg.click('#tplform .main');
       await pg.locator('[data-do=pickimg]').waitFor(); await pg.setInputFiles('#files', [1, 2].map(i => ({ name: `ảnh ${i}.png`, mimeType: 'image/png', buffer: img })));
       await pg.waitForFunction(() => document.querySelectorAll('.imgs img').length === 2);
     }
-    await shot('03-tin-mau'); await fits('Tin mẫu');
+    await shot('03-tin-mau'); await fits('Tin đăng');
     await pg.click('[data-do=preview]'); await pg.locator('dialog pre').waitFor(); await shot('04-thu-ai'); await pg.locator('dialog button').click();
 
     await nav('Cài đặt'); await pg.fill('[name=contactName]', 'Mai Home'); await pg.fill('[name=hotline]', '0912 345 678'); await pg.click('#setform .main'); await pg.getByText('Đã lưu cài đặt').waitFor(); await shot('05-cai-dat'); await fits('Cài đặt');
@@ -90,7 +90,7 @@ test('từ đăng nhập tới báo cáo', { timeout: 240000 }, async () => {
     await nav('Người dùng'); await fits('Người dùng');
 
     await pg.setViewportSize({ width: 390, height: 844 });
-    for (const [t, n] of [['Đăng bài', '10-dt-dang'], ['Tin mẫu', '11-dt-tin'], ['Báo cáo', '12-dt-bao-cao']]) { await nav(t); await pg.waitForTimeout(400); await shot(n); await fits(n); }
+    for (const [t, n] of [['Đăng bài', '10-dt-dang'], ['Tin đăng', '11-dt-tin'], ['Báo cáo', '12-dt-bao-cao']]) { await nav(t); await pg.waitForTimeout(400); await shot(n); await fits(n); }
     await nav('Thêm'); await pg.locator('dialog').getByRole('button', { name: 'Cài đặt' }).click(); await shot('13-dt-cai-dat');
     // Đăng xuất Facebook xoá hồ sơ trên máy
     const id = be.rows('TaiKhoanFB')[0].id; await fs.stat(path.join(dir, 'tk', id));

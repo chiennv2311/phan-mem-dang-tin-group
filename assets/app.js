@@ -4,7 +4,7 @@
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const app = $('#app'), modal = $('#modal');
-  const PAGES = { post: 'Đăng bài', tpl: 'Tin mẫu', rep: 'Báo cáo', group: 'Nhóm', acc: 'Tài khoản FB', cal: 'Lịch đăng', user: 'Người dùng', set: 'Cài đặt' };
+  const PAGES = { post: 'Đăng bài', tpl: 'Tin đăng', rep: 'Báo cáo', group: 'Nhóm', acc: 'Tài khoản FB', cal: 'Lịch đăng', user: 'Người dùng', set: 'Cài đặt' };
   const MAINS = ['post', 'tpl', 'rep'];
   const RANGES = { today: 'Hôm nay', yesterday: 'Hôm qua', week: 'Tuần này', lastWeek: 'Tuần trước', month: 'Tháng này', lastMonth: 'Tháng trước', '3months': 'Trong vòng 3 tháng', year: 'Năm nay', lastYear: 'Năm trước' };
   const DAYS = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -29,10 +29,16 @@
   }
   let toastTimer;
   function toast(m) { $('#toast').textContent = m; clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('#toast').textContent = ''; }, 5000); }
-  /** Chạy một thao tác: khoá nút, báo lỗi, tải lại dữ liệu. */
+  /** Hiện vòng quay trong lúc fn chạy. Việc xong trong 0,2 giây thì không hiện để khỏi chớp màn hình. */
+  let busyN = 0, busyTimer;
+  async function busy(fn) {
+    if (!busyN++) busyTimer = setTimeout(() => { $('#busy').hidden = false; }, 200);
+    try { return await fn(); } finally { if (!--busyN) { clearTimeout(busyTimer); $('#busy').hidden = true; } }
+  }
+  /** Chạy một thao tác: khoá nút, hiện vòng quay, báo lỗi. */
   async function act(btn, fn, done) {
     if (btn) btn.disabled = true;
-    try { await fn(); if (done) toast(done); return true; } catch (e) { toast(e.message); return false; } finally { if (btn?.isConnected) btn.disabled = false; }
+    try { await busy(fn); if (done) toast(done); return true; } catch (e) { toast(e.message); return false; } finally { if (btn?.isConnected) btn.disabled = false; }
   }
   /** Apps Script bản cũ chưa có bước duyệt: vẫn chạy như trước và nhắc cập nhật. */
   async function load() { const d = await api('bootstrap'); d.old = !d.drafts; d.drafts ||= []; return d; }
@@ -122,7 +128,7 @@
   const pickList = (tab, only = () => true) => LIST[tab]().filter(only).map(x => {
     const sub = tab === 'TaiKhoanFB' ? tag(ACC[x.status]) : tab === 'TinMau' ? `<span class="hint">${x.images.length} ảnh</span>` : '';
     return `<label class="item"><input type="checkbox" data-tab="${tab}" value="${esc(x.id)}" ${x.selected ? 'checked' : ''}><span class="t"><span>${esc(x.name)}</span>${sub}</span></label>`;
-  }).join('') || `<p class="empty">${{ TaiKhoanFB: 'Chưa có tài khoản nào. Thêm trong mục Tài khoản FB.', TinMau: 'Chưa có tin nào. Soạn trong mục Tin mẫu.', Nhom: !D.status.accounts.some(a => a.selected) ? 'Hãy tích chọn tài khoản để hiện nhóm của tài khoản đó.' : filter ? 'Không có nhóm khớp.' : D.groups.length ? 'Tài khoản đang chọn chưa có nhóm nào. Bấm Quét nhóm trong mục Nhóm.' : 'Chưa có nhóm nào. Thêm trong mục Nhóm.' }[tab]}</p>`;
+  }).join('') || `<p class="empty">${{ TaiKhoanFB: 'Chưa có tài khoản nào. Thêm trong mục Tài khoản FB.', TinMau: 'Chưa có tin nào. Soạn trong mục Tin đăng.', Nhom: !D.status.accounts.some(a => a.selected) ? 'Hãy tích chọn tài khoản để hiện nhóm của tài khoản đó.' : filter ? 'Không có nhóm khớp.' : D.groups.length ? 'Tài khoản đang chọn chưa có nhóm nào. Bấm Quét nhóm trong mục Nhóm.' : 'Chưa có nhóm nào. Thêm trong mục Nhóm.' }[tab]}</p>`;
   const when = t => t.slice(0, 16).replace(/(\d+)-(\d+)-(\d+) (.*)/, '$4 ngày $3/$2/$1');
   const tag = ([t, c] = ['', '']) => `<span class="tag ${c}">${esc(t)}</span>`;
   const fill = (s, h) => { const e = $(s); if (e) e.innerHTML = h; };
@@ -143,7 +149,7 @@
   const VIEW = {
     post: () => `<div class="page p-post"><section class="card ctrl" id="ctrl"></section>
       <div class="side"><section class="card"><h2>Tài khoản</h2><div class="scroll" id="accs">${pickList('TaiKhoanFB')}</div></section>
-      <section class="card"><div class="head"><h2>Tin mẫu</h2><button class="link" data-do="allTpl">Chọn tất cả</button><button class="link" data-do="noneTpl">Bỏ chọn</button></div><p class="hint">Mỗi nhóm nhận ngẫu nhiên một trong các tin đã chọn.</p><div class="scroll" id="tpls">${pickList('TinMau')}</div></section></div>
+      <section class="card"><div class="head"><h2>Tin đăng</h2><button class="link" data-do="allTpl">Chọn tất cả</button><button class="link" data-do="noneTpl">Bỏ chọn</button></div><p class="hint">Mỗi nhóm nhận ngẫu nhiên một trong các tin đã chọn.</p><div class="scroll" id="tpls">${pickList('TinMau')}</div></section></div>
       <section class="card"><div class="head"><h2>Nhóm <span id="gc">${count()}</span></h2><button class="link" data-do="all">Chọn tất cả</button><button class="link" data-do="none">Bỏ chọn</button></div>
         <input type="search" id="find" placeholder="Tìm nhóm" aria-label="Tìm nhóm" value="${esc(filter)}"><div class="scroll" id="groups">${pickList('Nhom', match)}</div></section>
       <section class="card recent"><h2>Vừa đăng</h2><div class="scroll" id="recent"></div></section></div>`,
@@ -159,7 +165,7 @@
       const t = D.templates.find(x => x.id === tplId) || (tplId === 'new' ? null : D.templates[0]);
       tplId = t ? t.id : 'new';
       const v = draft || t || { name: '', content: '' };
-      return `<div class="page p-tpl"><section class="card"><h2>Tin mẫu (${D.templates.length})</h2><div class="scroll">${D.templates.map(x => `<button class="pick" data-tpl="${esc(x.id)}" aria-current="${x.id === tplId}">${esc(x.name)}</button>`).join('')}</div>
+      return `<div class="page p-tpl"><section class="card"><h2>Tin đăng (${D.templates.length})</h2><div class="scroll">${D.templates.map(x => `<button class="pick" data-tpl="${esc(x.id)}" aria-current="${x.id === tplId}">${esc(x.name)}</button>`).join('')}</div>
         <button class="pick add" data-tpl="new" aria-current="${tplId === 'new'}">+ Thêm tin</button></section>
         <section class="card"><form class="edit" id="tplform"><label class="f">Tên tin<input name="name" maxlength="100" required value="${esc(v.name)}"></label>
         <label class="f body">Nội dung <span class="hint">AI viết lại từ bản này và giữ nguyên số liệu. Có thể dùng {ten} và {hotline}.</span><textarea name="content" maxlength="8000" required>${esc(v.content)}</textarea></label>
@@ -168,7 +174,7 @@
     },
 
     rep: () => `<div class="page p-rep"><section class="card top"><select id="range" aria-label="Thời gian">${Object.entries(RANGES).map(([k, v]) => `<option value="${k}" ${k === range ? 'selected' : ''}>${v}</option>`).join('')}</select><div id="sum" class="head">Đang tải...</div></section>
-      <section class="card"><h2>Theo tài khoản</h2><div class="scroll" id="byacc"></div></section><section class="card"><h2>Theo tin mẫu</h2><div class="scroll" id="bytpl"></div></section>
+      <section class="card"><h2>Theo tài khoản</h2><div class="scroll" id="byacc"></div></section><section class="card"><h2>Theo tin đăng</h2><div class="scroll" id="bytpl"></div></section>
       <section class="card"><div class="head"><h2>Chi tiết</h2><a href="${esc(D.sheetUrl)}" target="_blank" rel="noopener">Mở Google Sheet</a></div><div class="scroll" id="replist"></div></section></div>`,
 
     group: () => `<div class="page p-two"><section class="card"><div class="head"><h2>Danh sách nhóm (${D.groups.length})</h2><button data-do="delgroups">Xoá nhóm đã đánh dấu</button></div>
@@ -255,7 +261,7 @@
     const title = { idle: s.total ? 'Đã dừng' : 'Sẵn sàng', running: 'Đang đăng bài', paused: 'Đang tạm dừng' }[s.status];
     const wait = Math.ceil((s.nextAt - Date.now()) / 1000), times = Number((s.repeat || '').split('|')[1]), round = s.repeat ? `Lượt ${s.round}${times ? '/' + (times + 1) : ''}. ` : '';
     const rest = s.status === 'running' && s.restUntil ? `Lượt ${s.round + 1}${times ? '/' + (times + 1) : ''} bắt đầu lúc ${new Date(s.restUntil).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}. Giữ Chrome luôn mở.` : '';
-    const line = s.status === 'running' ? (s.current ? 'Đang đăng: ' + s.current : wait > 0 ? `Nhóm tiếp theo sau khoảng ${wait} giây` : 'Đang chuẩn bị nhóm tiếp theo') : s.total ? 'Lượt gần nhất: ' + when(s.startedAt) : 'Chọn tài khoản, tin mẫu và nhóm rồi bấm Bắt đầu.';
+    const line = s.status === 'running' ? (s.current ? 'Đang đăng: ' + s.current : wait > 0 ? `Nhóm tiếp theo sau khoảng ${wait} giây` : 'Đang chuẩn bị nhóm tiếp theo') : s.total ? 'Lượt gần nhất: ' + when(s.startedAt) : 'Chọn tài khoản, tin đăng và nhóm rồi bấm Bắt đầu.';
     fill('#ctrl', `<div class="row"><div class="now"><h2>${rest ? 'Đang nghỉ giữa hai lượt' : title}</h2><p>${esc(rest || line)}</p></div><div class="btns">${s.status === 'paused' ? '<button class="main" data-do="resume">Tiếp tục đăng</button>' : `<button class="main" data-do="start" ${s.status !== 'idle' ? 'disabled' : ''}>Bắt đầu đăng bài</button>`}
       <button data-do="pause" ${s.status !== 'running' ? 'disabled' : ''}>Tạm dừng</button><button data-do="stop" ${s.status === 'idle' ? 'disabled' : ''}>Dừng lại</button></div></div>
       <div class="bar" role="progressbar" aria-label="Tiến độ" aria-valuenow="${w}" aria-valuemin="0" aria-valuemax="100"><i style="width:${w}%"></i></div>
@@ -282,7 +288,7 @@
     m.innerHTML = VIEW[page](); m.scrollTop = 0;
     $$('nav button').forEach(b => (b.dataset.page === page || (b.classList.contains('more') && !MAINS.includes(page))) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
     if (page === 'post') live();
-    if (page === 'rep') report();
+    if (page === 'rep') busy(report);
   }
 
   /* ---- Hộp thoại ---- */
@@ -296,7 +302,7 @@
   }
   const ask = async (title, text, yes) => await box(title, `<p style="margin:12px 0">${esc(text)}</p>`, [['Quay lại'], [yes, true]]) === 1;
   async function go(p) {
-    if (draft && !await ask('Chưa lưu tin mẫu', 'Nội dung vừa sửa sẽ mất nếu rời đi.', 'Bỏ thay đổi')) return false;
+    if (draft && !await ask('Chưa lưu tin đăng', 'Nội dung vừa sửa sẽ mất nếu rời đi.', 'Bỏ thay đổi')) return false;
     draft = null; page = p; render(); return true;
   }
 
@@ -341,9 +347,9 @@
     all: () => pickAll(true), none: () => pickAll(false),
     view: b => { const r = [...repList, ...D.status.recent].find(x => x.id === b.dataset.id); box(r.groupName, `<pre>${esc(r.content)}</pre>`, [['Đóng']]); },
     pickimg: () => $('#files').click(),
-    delimg: async b => { if (await ask('Xoá ảnh', 'Ảnh sẽ bị xoá khỏi tin mẫu.', 'Xoá ảnh')) act(b, async () => { await api('deleteImage', { id: b.dataset.id }); const t = D.templates.find(x => x.id === tplId); t.images = t.images.filter(i => i.id !== b.dataset.id); render(); }); },
-    deltpl: async b => { if (await ask('Xoá tin mẫu', 'Nội dung và ảnh của tin sẽ bị xoá.', 'Xoá tin')) act(b, async () => { await api('deleteTemplate', { id: tplId }); draft = null; tplId = null; await reload(); }, 'Đã xoá tin.'); },
-    preview: b => draft ? toast('Hãy lưu tin trước khi thử.') : act(b, async () => { toast('AI đang viết...'); const r = await api('preview', { id: tplId }); toast(''); box(r.ai ? 'Bản AI viết lại' : 'Nội dung mẫu', `${r.error ? `<p>${esc(r.error)}</p>` : ''}<pre>${esc(r.content)}</pre>`, [['Đóng']]); }),
+    delimg: async b => { if (await ask('Xoá ảnh', 'Ảnh sẽ bị xoá khỏi tin đăng.', 'Xoá ảnh')) act(b, async () => { await api('deleteImage', { id: b.dataset.id }); const t = D.templates.find(x => x.id === tplId); t.images = t.images.filter(i => i.id !== b.dataset.id); render(); }); },
+    deltpl: async b => { if (await ask('Xoá tin đăng', 'Nội dung và ảnh của tin sẽ bị xoá.', 'Xoá tin')) act(b, async () => { await api('deleteTemplate', { id: tplId }); draft = null; tplId = null; await reload(); }, 'Đã xoá tin.'); },
+    preview: b => draft ? toast('Hãy lưu tin trước khi thử.') : act(b, async () => { toast('AI đang viết...'); const r = await api('preview', { id: tplId }); toast(''); box(r.ai ? 'Bản AI viết lại' : 'Nội dung gốc', `${r.error ? `<p>${esc(r.error)}</p>` : ''}<pre>${esc(r.content)}</pre>`, [['Đóng']]); }),
     delgroups: async b => { const ids = $$('.mark:checked').map(x => x.value); if (!ids.length) return toast('Hãy đánh dấu nhóm cần xoá.'); if (await ask('Xoá nhóm', `Xoá ${ids.length} nhóm khỏi danh sách.`, 'Xoá nhóm')) act(b, async () => { await api('deleteGroups', { ids }); await reload(); }, 'Đã xoá nhóm.'); },
     cmd: async b => {
       const { cmd: c, id } = b.dataset;
@@ -400,8 +406,8 @@
     if (t.dataset.tab) { LIST[t.dataset.tab]().find(x => x.id === t.value).selected = t.checked; markDirty(t.dataset.tab); if (t.dataset.tab === 'TaiKhoanFB') { showGroups(); markDirty('Nhom'); } else fill('#gc', count()); }
     if (t.dataset.sched) act(null, () => api('toggleSchedule', { id: t.dataset.sched, enabled: t.checked }), t.checked ? 'Đã bật lịch.' : 'Đã tắt lịch.').then(() => reload().catch(() => {}));
     if (t.name === 'repeat') $$('.rep select').forEach(x => { x.disabled = !t.checked; });
-    if (t.id === 'range') { range = t.value; report(); }
-    if (t.id === 'files') upload(t.files);
+    if (t.id === 'range') { range = t.value; busy(report); }
+    if (t.id === 'files') busy(() => upload(t.files));
   });
   window.addEventListener('beforeunload', e => { if (draft || dirty.size) e.preventDefault(); });
 

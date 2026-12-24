@@ -44,7 +44,7 @@ test('chỉ email được cấp quyền mới vào được, xoá quyền là m
   assert.match(u('removeUser', { email: 'chu@example.com' }).error, /chính mình/);
 });
 
-test('xoay vòng tài khoản và tin mẫu, lượt sau đổi tin trong cùng nhóm', () => {
+test('xoay vòng tài khoản và tin đăng, lượt sau đổi tin trong cùng nhóm', () => {
   const { u, must, step, be } = ready();
   const runOnce = () => { must(u('start')); const j = []; for (let x; (x = step());) j.push(x); return j; };
   const a = runOnce();
@@ -126,7 +126,7 @@ test('máy trạm mất kết nối khi đang đăng: báo email một lần', (
   assert.equal(be.mails.filter(m => /mất kết nối/.test(m.body)).length, 1);
 });
 
-test('tối đa 10 tài khoản, không giới hạn tin mẫu, mỗi nhóm nhận ngẫu nhiên một tin đã chọn', () => {
+test('tối đa 10 tài khoản, không giới hạn tin đăng, mỗi nhóm nhận ngẫu nhiên một tin đã chọn', () => {
   const { be, u, must } = ready({ groups: 200, accounts: 10, templates: 30 });
   assert.match(u('addAccount', { name: 'x' }).error, /Tối đa 10/); assert.match(u('addBrowserAccount', { name: 'x', uid: '99999' }).error, /Tối đa 10/);
   const t = must(u('bootstrap')).templates; assert.equal(t.length, 30); const on = t.slice(0, 4).map(x => x.id); must(u('select', { tab: 'TinMau', on }));

@@ -19,6 +19,8 @@ test('danh sách nhóm theo tài khoản đang chọn', { timeout: 60000 }, asyn
     await pg.goto(sv.url); await pg.fill('[name=username]', 'mai'); await pg.fill('[name=password]', 'matkhau99'); await pg.click('#pwform button'); await pg.locator('.shell').waitFor();
     assert.deepEqual(await list(), ['Nhóm Phương', 'Nhóm Mai và Phương', 'Nhóm chung']); assert.equal(await gc(), '1/3');
     if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, 'loc-nhom.png') });
+    // thao tác chậm thì hiện vòng quay, xong thì tắt
+    const cham = async r => { await new Promise(k => setTimeout(k, 700)); await r.fallback(); }, menu = t => pg.locator('nav').getByRole('button', { name: t, exact: true }).click(); await pg.route('**/*', cham); await menu('Báo cáo'); await pg.getByText('Đang xử lý yêu cầu, vui lòng đợi trong giây lát').waitFor(); await pg.locator('#busy').waitFor({ state: 'hidden' }); await pg.unroute('**/*', cham); await menu('Đăng bài');
     // nhóm chọn sẵn của nick khác không lọt vào bản nháp
     await pg.click('[data-do=start]'); await pg.locator('.draft').first().waitFor(); assert.deepEqual(be.rows('BanNhap').map(d => d.groupName), ['Nhóm Phương']); await saved('c');
     await pg.reload(); await pg.locator('.shell').waitFor(); await pg.locator('nav').getByRole('button', { name: 'Đăng bài' }).click();
@@ -32,11 +34,11 @@ test('danh sách nhóm theo tài khoản đang chọn', { timeout: 60000 }, asyn
     await acc('Mai'); await acc('Phương'); await pg.getByText('Hãy tích chọn tài khoản').waitFor(); assert.equal(await gc(), '0/0'); await saved();
     await pg.locator('nav').getByRole('button', { name: 'Nhóm', exact: true }).click(); await pg.getByText('Danh sách nhóm (6)').waitFor();
     await pg.locator('nav').getByRole('button', { name: 'Đăng bài' }).click(); await acc('Phương'); await pg.click('[data-do=all]');
-    // Nhiều tin mẫu: danh sách cuộn trong khung, chọn hoặc bỏ chọn tất cả được
+    // Nhiều tin đăng: danh sách cuộn trong khung, chọn hoặc bỏ chọn tất cả được
     for (let i = 1; i <= 25; i++) await pg.evaluate(async i => fetch(MHA_CONFIG.API_URL, { method: 'POST', body: JSON.stringify({ action: 'saveTemplate', token: localStorage.mha_session || localStorage.mha_auto_session, name: 'Cho thuê căn hộ số ' + i, content: 'Giá 7,5 triệu' }) }), i);
     await pg.waitForTimeout(900); await pg.reload(); await pg.locator('#tpls').waitFor(); const tich = () => pg.locator('#tpls input:checked').count(); assert.equal(await tich(), 26); await pg.click('[data-do=noneTpl]'); assert.equal(await tich(), 0); await pg.click('[data-do=allTpl]'); assert.equal(await tich(), 26); await pg.waitForTimeout(900);
     if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, 'dt-post.png') });
-    await pg.locator('nav').getByRole('button', { name: 'Tin mẫu', exact: true }).click(); await pg.getByText('Tin mẫu (26)').waitFor(); assert.ok(await pg.locator('.pick.add').isEnabled()); assert.ok((await pg.locator('.pick.add').boundingBox()).y < 768); assert.ok(await pg.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
+    await pg.locator('nav').getByRole('button', { name: 'Tin đăng', exact: true }).click(); await pg.getByText('Tin đăng (26)').waitFor(); assert.ok(await pg.locator('.pick.add').isEnabled()); assert.ok((await pg.locator('.pick.add').boundingBox()).y < 768); assert.ok(await pg.evaluate(() => document.documentElement.scrollHeight <= innerHeight));
     if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, 'dt-tin.png') });
     await pg.locator('nav').getByRole('button', { name: 'Đăng bài', exact: true }).click();
     // Cài đặt lặp lại: hai lựa chọn sau chỉ bật khi tích lựa chọn đầu; trang duyệt nói rõ sẽ lặp thế nào

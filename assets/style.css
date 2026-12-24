@@ -103,6 +103,11 @@ dialog { width: min(620px, calc(100vw - 24px)); border: 1px solid var(--c2); bor
 dialog::backdrop { background: rgb(13 71 161 / .45); }
 dialog pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 55vh; overflow: auto; margin: 12px 0; background: var(--c1); padding: 12px; border-radius: 8px; }
 .foot { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+#busy { position: fixed; inset: 0; z-index: 8; display: grid; place-content: center; background: rgb(227 242 253 / .7); }
+#busy > div { display: grid; justify-items: center; gap: 14px; margin: 16px; padding: 24px 30px; background: #fff; border: 1px solid var(--c2); border-radius: 12px; text-align: center; font-weight: bold; }
+.spin { width: 46px; height: 46px; border: 5px solid var(--c2); border-top-color: var(--c4); border-radius: 50%; animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { #busy .spin { animation: spin 2s linear infinite !important; } }
 #toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); background: var(--c4); color: #fff; padding: 11px 18px; border-radius: 8px; max-width: calc(100vw - 32px); width: max-content; z-index: 9; }
 #toast:empty { display: none; }
 .more { display: none; }

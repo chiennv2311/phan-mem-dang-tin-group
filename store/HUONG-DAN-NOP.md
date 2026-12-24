@@ -18,7 +18,7 @@ Bấm **New item**, chọn `store/mai-home-auto-store.zip`.
 > Mai Home Auto giúp người làm bất động sản đăng tin của mình lên các nhóm Facebook đã tham gia.
 >
 > Cách dùng:
-> 1. Soạn tin mẫu và ảnh trên dangtin.maihome.net.
+> 1. Soạn tin đăng và ảnh trên dangtin.maihome.net.
 > 2. Chọn nhóm muốn đăng.
 > 3. Xem, sửa hoặc bỏ từng bài nháp, rồi bấm Duyệt.
 > 4. Tiện ích mở cửa sổ Facebook và lần lượt đăng đúng các bài đã duyệt. Có thể tạm dừng hoặc dừng bất cứ lúc nào.

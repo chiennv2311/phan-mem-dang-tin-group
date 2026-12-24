@@ -30,7 +30,7 @@ try {
   const shot = async n => { await pg.evaluate(() => { document.querySelector('#toast').textContent = ''; }); await pg.waitForTimeout(300); await pg.screenshot({ path: out(n) }); };
   await pg.goto(sv.url); await pg.click('#gg'); await pg.locator('.shell').waitFor();
   await shot('anh-2.png');
-  await nav('Tin mẫu'); await shot('anh-3.png');
+  await nav('Tin đăng'); await shot('anh-3.png');
   await nav('Tài khoản FB'); await pg.locator('#extform').waitFor(); await shot('anh-4.png');
   await nav('Đăng bài'); await pg.click('[data-do=start]'); await pg.locator('[data-do=approve]:enabled').waitFor(); await shot('anh-1.png');
   await pg.click('[data-do=approve]'); await pg.locator('#ctrl').waitFor();

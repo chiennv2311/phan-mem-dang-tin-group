@@ -288,7 +288,7 @@ const USER = {
   draftNew: (q, me) => locked_(() => draftNew_(me)),
   draftWrite: (q, me) => {
     const d = drafts_(me).find(x => x.id === q.id) || fail_('Bản nháp không còn. Hãy soạn lại.');
-    const t = one_('TinMau', d.templateId, 'tin mẫu');
+    const t = one_('TinMau', d.templateId, 'tin đăng');
     const recent = drafts_(me).filter(x => x.templateId === t.id && x.content).slice(-3).map(x => x.content);
     const w = write_(t, recent, settings_());
     return locked_(() => {
@@ -332,7 +332,7 @@ const USER = {
     if (!name || !content) fail_('Hãy nhập tên tin và nội dung.');
     if (content.length > 8000) fail_('Nội dung dài quá 8.000 ký tự.');
     const patch = { name: name.slice(0, 100), content: content, updatedBy: me, updatedAt: now_() };
-    if (q.id) { save_('TinMau', one_('TinMau', q.id, 'tin mẫu'), patch); return { id: q.id }; }
+    if (q.id) { save_('TinMau', one_('TinMau', q.id, 'tin đăng'), patch); return { id: q.id }; }
     const id = id_('tm_');
     add_('TinMau', [Object.assign({ id: id, selected: 'true' }, patch)]);
     return { id: id };
@@ -343,7 +343,7 @@ const USER = {
     drop_('TinMau', t => t.id === q.id);
   }),
   addImage: q => locked_(() => {
-    one_('TinMau', q.templateId, 'tin mẫu');
+    one_('TinMau', q.templateId, 'tin đăng');
     if (rows_('Anh').filter(i => i.templateId === q.templateId).length >= MAX_IMAGES) fail_('Mỗi tin tối đa ' + MAX_IMAGES + ' ảnh.');
     if (!/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(q.thumb || '') || q.thumb.length > 45000) fail_('Ảnh thu nhỏ không hợp lệ.');
     const name = String(q.name || 'anh').replace(/[^\p{L}\p{N}_. -]/gu, '').replace(/\.\w+$/, '').slice(0, 80) + '.jpg';
@@ -354,7 +354,7 @@ const USER = {
   }),
   deleteImage: q => locked_(() => { trash_(one_('Anh', q.id, 'ảnh')); drop_('Anh', i => i.id === q.id); }),
   preview: q => {
-    const t = one_('TinMau', q.id, 'tin mẫu'), r = write_(t, [], settings_());
+    const t = one_('TinMau', q.id, 'tin đăng'), r = write_(t, [], settings_());
     return { content: r.text, ai: r.ai, error: r.error || '' };
   },
 
@@ -524,7 +524,7 @@ function start_(owner) {
 function chosen_() {
   const c = { groups: rows_('Nhom').filter(g => yes_(g.selected)), accounts: rows_('TaiKhoanFB').filter(a => yes_(a.selected) && a.status === 'active'), templates: rows_('TinMau').filter(t => yes_(t.selected)) };
   if (!c.accounts.length) fail_('Chưa chọn tài khoản Facebook nào đang đăng nhập.');
-  if (!c.templates.length) fail_('Chưa chọn tin mẫu nào.');
+  if (!c.templates.length) fail_('Chưa chọn tin đăng nào.');
   if (!c.groups.length) fail_('Chưa chọn nhóm nào.');
   return c;
 }
@@ -610,7 +610,7 @@ function reserve_(who) {
     }
     const g = groups.find(x => x.id === r.groupId), can = g ? accounts.filter(a => memberOf_(g, a)) : [];
     if (!g || !can.length || !templates.length) {
-      close_(r, { status: 'failed', error: !g ? 'Nhóm đã bị xoá khỏi danh sách.' : !templates.length ? 'Không còn tin mẫu nào được chọn.' : 'Không còn tài khoản Facebook hoạt động nào là thành viên nhóm này.' });
+      close_(r, { status: 'failed', error: !g ? 'Nhóm đã bị xoá khỏi danh sách.' : !templates.length ? 'Không còn tin đăng nào được chọn.' : 'Không còn tài khoản Facebook hoạt động nào là thành viên nhóm này.' });
       continue;
     }
     const ready = can.filter(online_);
@@ -647,14 +647,14 @@ function sameFacts_(source, text) {
 }
 function write_(t, recent, s) {
   const source = base_(t, s), key = props_().getProperty('GEMINI_API_KEY');
-  if (!key) return { text: source, ai: false, error: 'Chưa cấu hình Gemini API key, dùng nguyên nội dung mẫu.' };
+  if (!key) return { text: source, ai: false, error: 'Chưa cấu hình Gemini API key, dùng nguyên nội dung gốc.' };
   let error = '';
   for (let i = 0; i < 2; i++) {
     try {
       const text = gemini_(key, source, recent, s);
       if (sameFacts_(source, text)) return { text: text, ai: true };
-      error = 'AI làm sai lệch số liệu so với tin mẫu, dùng nguyên nội dung mẫu.';
-    } catch (e) { error = 'Gemini lỗi, dùng nguyên nội dung mẫu: ' + e.message; }
+      error = 'AI làm sai lệch số liệu so với tin đăng, dùng nguyên nội dung gốc.';
+    } catch (e) { error = 'Gemini lỗi, dùng nguyên nội dung gốc: ' + e.message; }
   }
   return { text: source, ai: false, error: error };
 }
