@@ -4,7 +4,7 @@
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const app = $('#app'), modal = $('#modal');
-  const PAGES = { post: 'Đăng bài', tpl: 'Tin đăng', rep: 'Báo cáo', group: 'Nhóm', acc: 'Tài khoản FB', cal: 'Lịch đăng', user: 'Người dùng', set: 'Cài đặt' };
+  const PAGES = { post: 'Đăng bài', tpl: 'Tin đăng', rep: 'Báo cáo', group: 'Nhóm', acc: 'Tài khoản FB', cal: 'Lịch đăng', user: 'Người dùng', set: 'Cài đặt', guide: 'Hướng dẫn' };
   const MAINS = ['post', 'tpl', 'rep'];
   const RANGES = { today: 'Hôm nay', yesterday: 'Hôm qua', week: 'Tuần này', lastWeek: 'Tuần trước', month: 'Tháng này', lastMonth: 'Tháng trước', '3months': 'Trong vòng 3 tháng', year: 'Năm nay', lastYear: 'Năm trước' };
   const DAYS = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -14,7 +14,8 @@
   const POST = { success: ['Đã đăng', ''], pending: ['Chờ duyệt', 'wait'], failed: ['Thất bại', 'bad'] };
   const ACC = { active: ['Đang đăng nhập', ''], logging_in: ['Chờ đăng nhập trên máy tính', 'wait'], logged_out: ['Đã đăng xuất', 'bad'], blocked: ['Bị Facebook hạn chế', 'bad'] };
   const LIST = { TaiKhoanFB: () => D.status.accounts, Nhom: () => D.groups, TinMau: () => D.templates };
-  let D = null, page = 'post', tplId = null, draft = null, filter = '', range = 'today', timer = 0, token = localStorage.getItem(KEY);
+  const GUIDE = window.MHA_GUIDE;
+  let guideId = '', D = null, page = 'post', tplId = null, draft = null, filter = '', range = 'today', timer = 0, token = localStorage.getItem(KEY);
 
   /* ---- Kết nối ---- */
   async function api(action, data = {}) {
@@ -156,7 +157,7 @@
 
     review: () => {
       const l = D.drafts, done = l.filter(d => d.status !== 'writing').length, wait = l.length && l.every(d => d.status === 'approved');
-      return `<div class="page p-review"><section class="card"><div class="head"><h2>${wait ? 'Đã duyệt, chờ lịch' : 'Duyệt bài trước khi đăng'} (${l.length})</h2><button data-do="discard">Huỷ tất cả</button><button data-do="approveWait" ${done < l.length || !l.length || wait ? 'disabled' : ''}>Duyệt, chờ lịch</button><button class="main" data-do="approve" ${done < l.length || !l.length ? 'disabled' : ''}>Duyệt ${l.length} bài và đăng</button></div>
+      return `<div class="page p-review"><section class="card"><div class="head"><h2>${wait ? 'Đã duyệt, chờ lịch' : 'Duyệt bài trước khi đăng'} (${l.length})</h2><button data-do="discard">Huỷ tất cả</button>${done < l.length ? '<button data-do="approveNow">Đăng luôn không chờ duyệt</button>' : ''}<button data-do="approveWait" ${done < l.length || !l.length || wait ? 'disabled' : ''}>Duyệt, chờ lịch</button><button class="main" data-do="approve" ${done < l.length || !l.length ? 'disabled' : ''}>Duyệt ${l.length} bài và đăng</button></div>
         <p id="prog">${done < l.length ? `AI đang viết ${done}/${l.length} bài...` : 'Phần mềm chỉ đăng đúng nội dung và đúng nhóm hiển thị dưới đây. Có thể sửa hoặc bỏ từng bài.'}</p>${repeatText()}
         <div class="scroll drafts">${l.map(draftCard).join('') || '<p class="empty">Không còn bài nào.</p>'}</div></section></div>`;
     },
@@ -196,6 +197,9 @@
     user: () => `<div class="page p-two"><section class="card"><h2>Người dùng (${D.users.length})</h2><div class="scroll">${D.users.map(u => `<div class="item"><span class="t"><b>${esc(u.email)}</b><span class="hint">${u.hasPw ? 'Tên đăng nhập: ' + esc(u.username) + ' · ' : ''}${esc(u.name)} ${u.lastLogin ? '· Đăng nhập ' + esc(when(u.lastLogin)) : '· Chưa đăng nhập'}</span></span>${u.email === D.me ? tag(['Đang dùng', '']) : `<button class="link" data-do="deluser" data-id="${esc(u.email)}">Xoá</button>`}</div>`).join('')}</div></section>
       <section class="card"><h2>Cấp quyền cho Gmail mới</h2><form class="form" id="userform"><label class="f">Email<input type="email" name="email" required></label><label class="f">Tên<input name="name" maxlength="80"></label><p>Mọi người dùng đều có quyền quản trị.</p><div class="foot"><button class="main">Thêm người dùng</button></div></form></section></div>`,
 
+    guide: () => { const g = GUIDE.find(x => x[0] === guideId) || GUIDE[0]; return `<div class="page p-guide"><section class="card"><h2>Hướng dẫn</h2><div class="scroll">${GUIDE.map(x => `<button class="pick" data-guide="${x[0]}" aria-current="${x === g}">${x[1]}</button>`).join('')}</div></section>
+      <section class="card guide" id="guide"><div class="head"><h2>${g[1]}</h2><button data-page="${g[2]}">Mở mục ${PAGES[g[2]]}</button></div><div class="scroll">${g[3]}</div></section></div>`; },
+
     set: () => { const s = D.settings; return `<form class="page p-two" id="setform"><section class="card"><h2>Thông tin đăng bài</h2><div class="scroll form"><div class="cols"><label class="f">Tên liên hệ<input name="contactName" value="${esc(s.contactName)}"></label><label class="f">Số hotline<input name="hotline" type="tel" value="${esc(s.hotline)}"></label></div>
       <label class="f">Khoảng cách giữa hai nhóm (giây, tối thiểu 30)<input name="delaySec" type="number" min="30" max="3600" required value="${esc(s.delaySec)}"></label>${s.maxPerDay ? `<label class="f">Số bài đăng tối đa trong 1 ngày<input name="maxPerDay" type="number" min="1" max="300" required value="${esc(s.maxPerDay)}"></label><p class="hint">Tối đa 300, cộng tất cả nick Facebook. Đủ số này thì phần mềm dừng, kể cả đang bật lặp lại.</p>` : ''}<label class="f">Email nhận báo lỗi<input name="alertEmail" type="email" required value="${esc(s.alertEmail)}"></label>
       ${s.repeatRest ? `<fieldset class="rep"><label class="tick"><input type="checkbox" name="repeat" value="true" ${on(s.repeat) ? 'checked' : ''}>Cho phép lặp lại quá trình đăng trên các nhóm đã chọn</label>
@@ -216,7 +220,7 @@
     const one = async () => {
       for (let d; (d = todo.shift());) {
         if (!D || D.drafts !== l) return;
-        try { Object.assign(d, await api('draftWrite', { id: d.id })); } catch (e) { toast(e.message); return; }
+        try { Object.assign(d, await api('draftWrite', { id: d.id })); } catch (e) { if (D?.drafts === l) toast(e.message); return; }
         if (page !== 'review' || !D || D.drafts !== l) continue;
         const el = $(`[data-draft="${d.id}"]`); if (el) el.outerHTML = draftCard(d);
         const n = l.filter(x => x.status !== 'writing').length;
@@ -225,11 +229,14 @@
     };
     await Promise.all([one(), one(), one()]);
   }
-  async function approve(b, wait) {
-    await act(b, async () => {
-      await api('draftApprove', { wait, repeat: repeatOf(), items: D.drafts.map(d => ({ id: d.id, content: d.content })) });
+  async function approve(b, wait, now = false) {
+    const l = D.drafts;
+    if (now) D.drafts = [...l]; // dừng việc viết nháp trên trang; máy chủ viết tiếp trong lúc đăng
+    const ok = await act(b, async () => {
+      await api('draftApprove', { wait, now, repeat: repeatOf(), items: l.map(d => ({ id: d.id, content: d.content, writing: d.status === 'writing' })) });
       await reload(); await go('post');
     }, wait ? 'Đã duyệt. Bài sẽ đăng vào lịch gần nhất của anh/chị.' : 'Đã bắt đầu. Giữ máy tính và Chrome luôn mở.');
+    if (!ok && now && page === 'review') writeDrafts();
   }
   const cmd = (a, c, t) => `<button data-do="cmd" data-cmd="${c}" data-id="${esc(a.id)}" ${a.command && !(a.command === 'login' && c === 'delete') ? 'disabled' : ''}>${t}</button>`;
   const full = () => D.status.accounts.length >= 10 ? 'disabled' : '';
@@ -338,6 +345,11 @@
       act(b, async () => { await flush(); const r = await api('draftNew'); D.drafts = r.drafts; await go('review'); if (r.skipped) toast(`Bỏ qua ${r.skipped} nhóm chưa có tài khoản tham gia.`); writeDrafts(); });
     },
     review: async () => { await go('review'); if (D.drafts.some(d => d.status === 'writing')) writeDrafts(); },
+    approveNow: async b => {
+      if (!D.now) return toast('Apps Script chưa cập nhật bản mới nhất nên chưa dùng được nút này.');
+      const n = D.drafts.length, names = [...new Set(D.drafts.map(d => d.templateName))].join(', ');
+      if (await ask('Đăng luôn không chờ duyệt', `Đăng ngay vào ${n} nhóm từ tin: ${names}. AI viết từng bài ngay trước lúc đăng, giữ nguyên số liệu, anh/chị sẽ không đọc trước được. Hãy chắc chắn tin đăng và danh sách nhóm đã đúng.`, 'Đăng luôn')) approve($('[data-do=approveNow]') || b, false, true);
+    },
     approve: b => approve(b, false), approveWait: b => approve(b, true),
     dropDraft: b => { const i = D.drafts.findIndex(d => d.id === b.dataset.id), top = $('.drafts').scrollTop; D.drafts.splice(i, 1); render(); $('.drafts').scrollTop = top; },
     discard: async b => { if (await ask('Huỷ các bài đã soạn', 'Chưa có bài nào được đăng.', 'Huỷ tất cả')) act(b, async () => { await api('draftDiscard'); D.drafts = []; await go('post'); }); },
@@ -393,6 +405,7 @@
   document.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b || b.disabled || modal.contains(b)) return;
     if (b.dataset.do) return DO[b.dataset.do](b);
+    if (b.dataset.guide) { guideId = b.dataset.guide; render(); if (innerWidth <= 900) $('#guide').scrollIntoView(); return; }
     if (b.dataset.page) return go(b.dataset.page);
     if (b.dataset.tpl) { const id = b.dataset.tpl, old = tplId; tplId = id; if (!await go('tpl')) tplId = old; }
   });

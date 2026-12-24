@@ -283,3 +283,25 @@ test('số bài tối đa trong 1 ngày: kiểm tra giá trị, cộng mọi tà
   // bản mới cập nhật giữa ngày: đếm tiếp từ các bài đã có trong Sheet
   delete be.props.DEM_NGAY; assert.equal(must(u('status')).today.used, 3);
 });
+
+test('đăng luôn không chờ duyệt: AI viết ngay trước lúc đăng, sai số liệu thì dùng tin gốc, dừng và lặp lại đều đúng', () => {
+  const { be, u, w, must } = ready({ groups: 5, accounts: 1, templates: 1 }), st = () => JSON.parse(be.props.STATE), T0 = be.sim.clock = Date.parse('2027-01-05T08:00:00+07:00'); must(w('poll'));
+  const claim = () => { be.sim.clock += 40000; must(w('poll')); return must(w('claim'))?.job; }, xong = j => must(w('result', { id: j.id, status: 'success' }));
+  must(u('saveSettings', { settings: { delaySec: 30, alertEmail: 'chu@example.com', repeat: 'true', repeatRest: '30', repeatTimes: '1' } })); assert.equal(must(u('bootstrap')).now, true);
+  const l = must(u('draftNew')).drafts; must(u('draftWrite', { id: l[0].id })); must(u('draftWrite', { id: l[1].id }));
+  const d = must(u('bootstrap')).drafts, items = l.map(x => ({ id: x.id, content: d.find(y => y.id === x.id).content })), sai = /trống nội dung/;
+  assert.match(u('draftApprove', { items }).error, sai); assert.match(u('draftApprove', { items, now: true, wait: true }).error, sai); assert.match(u('draftApprove', { items: items.map(i => ({ ...i, content: '' })), now: true }).error, sai);
+  const san = [items[0].content, items[1].content], n0 = be.sim.calls; items[1] = { id: items[1].id, content: '', writing: true }; // AI vừa viết xong mà trang chưa kịp nhận
+  must(u('draftApprove', { items, now: true, repeat: '30|1' })); assert.equal(st().status, 'running'); assert.equal(be.sim.calls, n0); assert.equal(must(u('bootstrap')).drafts.length, 0);
+  for (const c of san) { const j = claim(); assert.equal(j.content, c); xong(j); } assert.equal(be.sim.calls, n0);
+  const j3 = claim(); assert.match(j3.content, /^Bản AI/); assert.equal(be.sim.calls, n0 + 1); xong(j3);
+  be.sim.gemini = 'sai'; const j4 = claim(); assert.equal(j4.content, 'Bán căn 70m2 giá 3,5 tỷ'); xong(j4);
+  be.sim.gemini = 'down'; const j5 = claim(); assert.equal(j5.content, 'Bán căn 70m2 giá 3,5 tỷ'); xong(j5); be.sim.gemini = 'ok';
+  // lượt lặp dùng lại nội dung đã viết, không gọi AI nữa
+  claim(); be.sim.clock += 31 * 60000; claim(); const n1 = be.sim.calls, lap = []; for (let i = 0; i < 8; i++) { const j = claim(); if (j) { lap.push(j.content); xong(j); } } const dau = [...san, j3.content, j4.content, j5.content];
+  assert.ok(lap.length >= 4 && lap.every(c => dau.includes(c))); assert.equal(be.sim.calls, n1);
+  // dừng thì bài chưa viết không đăng; xoá tin thì báo thất bại, không gọi AI
+  be.sim.clock = T0 + 864e5; must(w('poll')); if (st().status !== 'idle') must(u('stop')); const moi = () => must(u('draftApprove', { items: must(u('draftNew')).drafts.map(x => ({ id: x.id, content: '', writing: true })), now: true }));
+  moi(); must(u('stop')); assert.ok(!claim()); assert.equal(be.sim.calls, n1);
+  moi(); must(u('deleteTemplate', { id: be.rows('TinMau')[0].id })); assert.ok(!claim()); assert.equal(be.sim.calls, n1); assert.equal(st().status, 'idle'); assert.equal(be.rows('BaiDang').filter(r => /đã bị xoá trước khi AI viết/.test(r.error)).length, 5);
+});

@@ -1,6 +1,6 @@
 # Nộp tiện ích lên Chrome Web Store
 
-Nhiệm vụ của hồ sơ: để Google hiểu đúng tiện ích làm gì, dùng quyền nào, và người dùng duyệt từng bài trước khi đăng.
+Nhiệm vụ của hồ sơ: để Google hiểu đúng tiện ích làm gì, dùng quyền nào, và người dùng chủ động duyệt tin, chọn nhóm trước khi đăng.
 
 ## 1. Tạo tài khoản nhà phát triển (một lần)
 1. Dùng Gmail riêng cho phần mềm, đã bật xác minh 2 bước.
@@ -20,8 +20,8 @@ Bấm **New item**, chọn `store/mai-home-auto-store.zip`.
 > Cách dùng:
 > 1. Soạn tin đăng và ảnh trên dangtin.maihome.net.
 > 2. Chọn nhóm muốn đăng.
-> 3. Xem, sửa hoặc bỏ từng bài nháp, rồi bấm Duyệt.
-> 4. Tiện ích mở cửa sổ Facebook và lần lượt đăng đúng các bài đã duyệt. Có thể tạm dừng hoặc dừng bất cứ lúc nào.
+> 3. Xem, sửa hoặc bỏ từng bài nháp rồi bấm Duyệt; hoặc xác nhận Đăng luôn để AI viết lại từng bài ngay trước lúc đăng.
+> 4. Tiện ích mở cửa sổ Facebook và lần lượt đăng vào đúng các nhóm đã chọn. Có thể tạm dừng hoặc dừng bất cứ lúc nào.
 >
 > Cần tài khoản được cấp quyền trên dangtin.maihome.net. Tiện ích tự động thao tác trên trang Facebook của bạn; hãy tuân thủ quy định của Facebook và nội quy từng nhóm.
 >
@@ -34,17 +34,17 @@ Bấm **New item**, chọn `store/mai-home-auto-store.zip`.
 
 ## 4. Tab Privacy
 **Single purpose**
-> Publish real estate posts that the user has reviewed and approved to the Facebook groups the user has selected.
+> Publish the user's own real estate posts to the Facebook groups the user has selected, after the user confirms.
 
 **Permission justification**
 
 | Ô | Nội dung |
 |---|---|
-| alarms | Checks every 30 seconds whether the user has approved posts waiting to be published. |
+| alarms | Checks every 30 seconds whether the user has confirmed posts waiting to be published. |
 | storage | Stores the connection key and the connected Facebook user ID on this device. |
-| scripting | Runs the packaged script in the Facebook window opened by the extension, to fill in and submit the approved post, or to list the user's groups when they start a scan. |
+| scripting | Runs the packaged script in the Facebook window opened by the extension, to fill in and submit the post the user confirmed, or to list the user's groups when they start a scan. |
 | offscreen | Keeps requests to our server alive when they take longer than the service worker lifetime. |
-| Host permissions | facebook.com: publish approved posts and list the user's groups. script.google.com and script.googleusercontent.com: our backend (Google Apps Script) and its redirect target. The content script on dangtin.maihome.net connects our web app with the extension. |
+| Host permissions | facebook.com: publish the posts the user confirmed and list the user's groups. script.google.com and script.googleusercontent.com: our backend (Google Apps Script) and its redirect target. The content script on dangtin.maihome.net connects our web app with the extension. |
 
 **Remote code:** chọn **No, I am not using remote code**.
 
@@ -60,7 +60,7 @@ Bấm **New item**, chọn `store/mai-home-auto-store.zip`.
 Trang web chỉ cho Gmail được cấp quyền, và mọi người dùng đều là quản trị. **Không cấp tài khoản vào dữ liệu thật cho người duyệt.** Quay một video màn hình 1-2 phút (chọn nhóm, sửa một bài, bấm Duyệt, bài được đăng), để YouTube ở chế độ Không công khai, rồi dán:
 
 > The web app is restricted to authorized accounts. Demo video of the full flow: [LINK VIDEO]
-> The user selects groups, reviews every draft with its target group, edits or removes any of them, then clicks Approve. The server rejects any post that was not approved, and the extension publishes only the approved text to the approved group. If you need live access, please contact us and we will prepare a separate demo workspace.
+> The user writes the source post and selects the groups. They can then either review, edit or remove each AI-reworded draft and click Approve, or confirm "Post now without review", in which case each draft is reworded by AI just before it is published; drafts whose numbers differ from the source post are discarded and the source post is used. Nothing is published until the user confirms, and only to the selected groups. If you need live access, please contact us and we will prepare a separate demo workspace.
 
 Nếu Google đòi vào thử, cần dựng một bản riêng với dữ liệu mẫu.
 

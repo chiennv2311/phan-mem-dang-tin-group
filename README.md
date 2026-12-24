@@ -53,7 +53,8 @@ Mỗi hồ sơ Chrome dùng một Facebook. Muốn thêm Facebook khác thì t�
 Chỉ cài trên **một** máy. Nhật ký và ảnh chụp bài lỗi nằm trong `%LOCALAPPDATA%\MaiHomeAuto`.
 
 ## Cách hoạt động
-- Bấm **Bắt đầu đăng bài**: AI soạn sẵn từng bài, người dùng sửa, bỏ hoặc duyệt rồi phần mềm mới đăng. **Duyệt, chờ lịch** giữ các bài đã duyệt cho lịch gần nhất, dùng một lần. Bài đăng qua tiện ích Chrome bắt buộc phải duyệt.
+- Bấm **Bắt đầu đăng bài**: AI soạn sẵn từng bài, người dùng sửa, bỏ hoặc duyệt rồi phần mềm mới đăng. **Duyệt, chờ lịch** giữ các bài đã duyệt cho lịch gần nhất, dùng một lần. **Đăng luôn không chờ duyệt** (hiện khi AI đang viết): người dùng xác nhận tin gốc và danh sách nhóm, máy chủ viết từng bài ngay trước lúc đăng; AI lỗi hoặc sai số liệu thì dùng tin gốc. Bài đăng qua tiện ích Chrome phải qua một trong hai cách này.
+- Nội dung mục **Hướng dẫn** nằm ở `assets/huong-dan.js`.
 - Mỗi lượt đăng một bài vào mỗi nhóm đã chọn, thứ tự nhóm ngẫu nhiên. Tài khoản xoay vòng; mỗi nhóm nhận ngẫu nhiên một trong các tin đăng đã chọn. Tối đa 10 tài khoản Facebook, không giới hạn số tin đăng.
 - **Lặp lại** (Cài đặt): hết một lượt, phần mềm nghỉ 30-240 phút rồi đăng lại đúng các bài đã duyệt vào đúng nhóm, 1-10 lần. Bấm Dừng lại để thôi lặp bất cứ lúc nào. Bài thất bại không đăng lại. Trong lúc đang lặp, lịch đăng khác phải chờ, quá 60 phút thì tính là lỡ. Chỉ áp dụng cho bài đã duyệt.
 - **Số bài đăng tối đa trong 1 ngày** (Cài đặt): mặc định 100, tối đa 300, cộng tất cả tài khoản Facebook, tính cả bài thất bại sau khi đã gửi sang Chrome. Đủ số này thì dừng lượt đăng và dừng lặp, sang ngày mới bấm đăng lại.

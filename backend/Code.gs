@@ -272,7 +272,7 @@ const USER = {
   bootstrap: (q, me) => {
     const images = rows_('Anh'), p = props_();
     return {
-      me: me, status: status_(), sheetUrl: book_().getUrl(),
+      me: me, now: true, status: status_(), sheetUrl: book_().getUrl(),
       templates: rows_('TinMau').map(bool_(['selected'])).map(t => Object.assign(t, { images: images.filter(i => i.templateId === t.id).map(i => ({ id: i.id, name: i.name, thumb: i.thumb })) })),
       groups: rows_('Nhom').map(bool_(['selected'])),
       schedules: rows_('Lich').map(bool_(['enabled'])),
@@ -301,9 +301,11 @@ const USER = {
   draftApprove: (q, me) => locked_(() => {
     const text = {}, list = Array.isArray(q.items) ? q.items : [];
     list.forEach(i => { text[i.id] = String(i.content || '').trim(); });
-    const rows = drafts_(me).filter(d => text[d.id] !== undefined);
+    const rows = drafts_(me).filter(d => text[d.id] !== undefined), now = q.now && !q.wait;
+    // Đăng luôn: người dùng duyệt tin gốc và danh sách nhóm; bài AI chưa viết xong để trống, máy chủ viết ngay trước lúc đăng.
+    if (now) rows.forEach(d => { if (d.status === 'ready' && list.some(i => i.id === d.id && i.writing)) text[d.id] = d.content; }); // AI vừa viết xong mà trang chưa kịp nhận
     if (!rows.length || rows.length !== list.length) fail_('Danh sách bài đã thay đổi. Hãy tải lại trang và duyệt lại.');
-    if (rows.some(d => !text[d.id])) fail_('Có bài đang trống nội dung.');
+    if (rows.some(d => !text[d.id] && !(now && d.status === 'writing'))) fail_('Có bài đang trống nội dung.');
     if (rows.some(d => text[d.id].length > 8000)) fail_('Có bài dài quá 8.000 ký tự.');
     if (!q.wait && state_().status !== 'idle') fail_('Đang có một lượt đăng chưa kết thúc.');
     const max = Number(settings_().maxPerDay), left = Math.max(0, max - usedToday_());
@@ -598,15 +600,17 @@ function reserve_(who) {
   if (queued.length && isFull_()) { stopFull_(st, queued); return null; }
   const groups = rows_('Nhom'), accounts = all.filter(a => yes_(a.selected) && a.status === 'active' && a.host !== 'ext'); // chưa duyệt thì chỉ máy trạm được đăng
   let waiting = false;
-  const templates = rows_('TinMau').filter(t => yes_(t.selected));
+  const templates = rows_('TinMau').filter(t => yes_(t.selected)), recent = id => list.filter(x => x.templateId === id && x.content).slice(-3).map(x => x.content);
   for (const r of run.filter(x => x.status === 'queued')) {
     if (r.approvedBy) { // đã duyệt: đăng đúng nội dung, đúng nhóm, đúng tài khoản người dùng đã xem
       const a = all.find(x => x.id === r.accountId);
       if (!a || a.status !== 'active') { close_(r, { status: 'failed', error: 'Tài khoản Facebook này không còn hoạt động, chưa đăng.' }); continue; }
       if (!online_(a)) { waiting = true; continue; }
       if (!isMine(a)) return { wait: 5000 };
+      const t = r.content ? null : rows_('TinMau').find(x => x.id === r.templateId);
+      if (!r.content && !t) { close_(r, { status: 'failed', error: 'Tin đăng đã bị xoá trước khi AI viết bài, chưa đăng.' }); continue; }
       save_('BaiDang', r, { status: 'posting', time: now_() });
-      return { row: r, approved: true };
+      return { row: r, template: t, recent: t ? recent(t.id) : [] };
     }
     const g = groups.find(x => x.id === r.groupId), can = g ? accounts.filter(a => memberOf_(g, a)) : [];
     if (!g || !can.length || !templates.length) {
@@ -618,7 +622,7 @@ function reserve_(who) {
     const p = pick_(ready, templates, list);
     if (!isMine(p.account)) return { wait: 5000 }; // tới lượt tài khoản ở nơi khác
     save_('BaiDang', r, { status: 'posting', time: now_(), accountId: p.account.id, accountName: p.account.name, templateId: p.template.id, templateName: p.template.name });
-    return { row: r, template: p.template, recent: list.filter(x => x.templateId === p.template.id && x.content).slice(-3).map(x => x.content) };
+    return { row: r, template: p.template, recent: recent(p.template.id) };
   }
   if (waiting) return { wait: 20000 };
   endRound_(st, run);
@@ -648,8 +652,9 @@ function sameFacts_(source, text) {
 function write_(t, recent, s) {
   const source = base_(t, s), key = props_().getProperty('GEMINI_API_KEY');
   if (!key) return { text: source, ai: false, error: 'Chưa cấu hình Gemini API key, dùng nguyên nội dung gốc.' };
+  const from = Date.now();
   let error = '';
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 2 && Date.now() - from < 40000; i++) { // nơi đăng bài chỉ chờ tối đa 120 giây
     try {
       const text = gemini_(key, source, recent, s);
       if (sameFacts_(source, text)) return { text: text, ai: true };
@@ -692,7 +697,7 @@ const WORKER = {
     props_().setProperty(hbKey_(who), String(Date.now()));
     const job = locked_(() => reserve_(who));
     if (!job || job.wait) return job;
-    const w = job.approved ? { text: job.row.content, ai: yes_(job.row.ai) } : write_(job.template, job.recent, settings_()); // gọi AI ngoài khoá để không chặn người dùng
+    const w = !job.template ? { text: job.row.content, ai: yes_(job.row.ai) } : write_(job.template, job.recent, settings_()); // gọi AI ngoài khoá để không chặn người dùng
     return locked_(() => {
       const st = state_(), r = rows_('BaiDang', (st.total || 0) + 50).find(x => x.id === job.row.id);
       if (!r || r.status !== 'posting') return null;

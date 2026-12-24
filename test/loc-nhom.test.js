@@ -54,6 +54,18 @@ test('danh sách nhóm theo tài khoản đang chọn', { timeout: 60000 }, asyn
     be.props.STATE = JSON.stringify({ ...JSON.parse(be.props.STATE), restUntil: Date.now() + 9e5 });
     await pg.reload(); await pg.getByText('Đang nghỉ giữa hai lượt').waitFor(); await pg.getByText(/Lượt 2\/4 bắt đầu lúc \d\d:\d\d/).waitFor(); assert.ok(await pg.locator('[data-do=stop]').isEnabled());
     if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, 'dt-nghi.png') });
+    // Hướng dẫn: đủ mục, bấm mục nào hiện mục đó, không cuộn trang
+    const chup = async n => { if (process.env.SHOT) await pg.screenshot({ path: path.join(process.env.SHOT, n + '.png') }); }, ten = ['Soạn tin đăng', 'Thêm tài khoản FB', 'Quét nhóm FB', 'Đăng bài', 'Lên lịch đăng'];
+    await muc('Hướng dẫn'); assert.deepEqual(await pg.locator('[data-guide]').allInnerTexts(), ten);
+    for (const [i, t] of ten.entries()) { await pg.locator('[data-guide]').nth(i).click(); assert.equal(await pg.locator('#guide h2').innerText(), t); assert.ok(await pg.evaluate(() => document.documentElement.scrollHeight <= innerHeight)); await chup('dt-hd-' + i); }
+    await pg.getByRole('button', { name: 'Mở mục Lịch đăng' }).click(); await pg.locator('#schedform').waitFor(); await muc('Đăng bài');
+    // Đăng luôn không chờ duyệt, lúc AI còn đang viết
+    await pg.click('[data-do=stop]'); if (await pg.locator('dialog[open] .main').count()) await pg.locator('dialog .main').click(); await pg.locator('[data-do=start]:enabled').waitFor();
+    let nha; const giu = new Promise(k => { nha = k; }); await pg.route('**/*', async r => { if (/"draftWrite"/.test(r.request().postData() || '')) await giu; await r.fallback(); });
+    await pg.click('[data-do=start]'); await pg.locator('[data-do=approveNow]').waitFor(); assert.ok(await pg.locator('[data-do=approve]').isDisabled()); await chup('dt-dang-luon');
+    await pg.click('[data-do=approveNow]'); await pg.locator('dialog').getByText('Đăng ngay vào').waitFor(); await chup('dt-dang-luon-hoi'); await pg.locator('dialog .main').click(); await pg.locator('#ctrl').waitFor(); nha(); await pg.waitForTimeout(500);
+    assert.equal(JSON.parse(be.props.STATE).status, 'running'); assert.ok(be.rows('BaiDang').some(r => r.status === 'queued' && r.approvedBy && !r.content)); assert.equal(be.rows('BanNhap').length, 0); assert.ok(!/không còn/.test(await pg.locator('#toast').innerText()));
+    await pg.setViewportSize({ width: 390, height: 844 }); await pg.click('[data-do=more]'); await pg.locator('dialog').getByText('Hướng dẫn').click(); await pg.locator('[data-guide=lich]').click(); assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await chup('dt-hd-dt');
     assert.deepEqual(errors, []);
   } finally { await br.close(); sv.close(); }
 });
