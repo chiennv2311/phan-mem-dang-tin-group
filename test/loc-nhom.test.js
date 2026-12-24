@@ -65,7 +65,13 @@ test('danh sách nhóm theo tài khoản đang chọn', { timeout: 60000 }, asyn
     await pg.click('[data-do=start]'); await pg.locator('[data-do=approveNow]').waitFor(); assert.ok(await pg.locator('[data-do=approve]').isDisabled()); await chup('dt-dang-luon');
     await pg.click('[data-do=approveNow]'); await pg.locator('dialog').getByText('Đăng ngay vào').waitFor(); await chup('dt-dang-luon-hoi'); await pg.locator('dialog .main').click(); await pg.locator('#ctrl').waitFor(); nha(); await pg.waitForTimeout(500);
     assert.equal(JSON.parse(be.props.STATE).status, 'running'); assert.ok(be.rows('BaiDang').some(r => r.status === 'queued' && r.approvedBy && !r.content)); assert.equal(be.rows('BanNhap').length, 0); assert.ok(!/không còn/.test(await pg.locator('#toast').innerText()));
-    await pg.setViewportSize({ width: 390, height: 844 }); await pg.click('[data-do=more]'); await pg.locator('dialog').getByText('Hướng dẫn').click(); await pg.locator('[data-guide=lich]').click(); assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await chup('dt-hd-dt');
+    // Đăng ngay từ trang Đăng bài: huỷ thì không đăng, đồng ý thì chạy thẳng, không qua trang duyệt
+    await pg.click('[data-do=stop]'); if (await pg.locator('dialog[open] .main').count()) await pg.locator('dialog .main').click(); const ngay = pg.locator('[data-do=postNow]'); await ngay.waitFor(); await chup('dt-ngay'); const cu = be.rows('BaiDang').length;
+    await ngay.click(); await pg.locator('dialog').getByText('Đăng xong sẽ lặp lại thêm 3 lần, mỗi lần nghỉ 60 phút').waitFor(); await chup('dt-ngay-hoi'); await pg.locator('dialog button:not(.main)').first().click(); await pg.waitForTimeout(300); assert.equal(JSON.parse(be.props.STATE).status, 'idle'); assert.equal(be.rows('BaiDang').length, cu);
+    await ngay.click(); await pg.locator('dialog .main').click(); await pg.getByText('Đã bắt đầu đăng vào 3 nhóm.').waitFor(); assert.equal(await pg.locator('.draft').count(), 0); assert.equal(await ngay.count(), 0); assert.equal(JSON.parse(be.props.STATE).status, 'running'); assert.equal(be.rows('BanNhap').length, 0);
+    const moi = be.rows('BaiDang').slice(cu); assert.equal(moi.length, 3); assert.ok(moi.every(r => r.status === 'queued' && r.approvedBy && !r.content));
+    await pg.click('[data-do=stop]'); if (await pg.locator('dialog[open] .main').count()) await pg.locator('dialog .main').click(); await ngay.waitFor();
+    await pg.setViewportSize({ width: 390, height: 844 }); await chup('dt-ngay-dt'); assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await pg.click('[data-do=more]'); await pg.locator('dialog').getByText('Hướng dẫn').click(); await pg.locator('[data-guide=lich]').click(); assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await chup('dt-hd-dt');
     assert.deepEqual(errors, []);
   } finally { await br.close(); sv.close(); }
 });

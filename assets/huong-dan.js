@@ -38,13 +38,12 @@ window.MHA_GUIDE = [
     <li>Nhóm không còn phù hợp: đánh dấu rồi bấm <b>Xoá nhóm đã đánh dấu</b>. Việc này không làm anh/chị rời nhóm trên Facebook.</li></ul>`],
   ['dang', 'Đăng bài', 'post', `
     <ol><li>Vào mục <b>Đăng bài</b>, tích chọn <b>Tài khoản</b>, <b>Tin đăng</b> và <b>Nhóm</b>.</li>
-    <li>Bấm <b>Bắt đầu đăng bài</b>. AI viết cho mỗi nhóm một bài.</li>
-    <li>Chọn một trong hai cách ở dưới để đăng.</li>
+    <li>Đăng theo một trong hai cách ở dưới. AI viết cho mỗi nhóm một bài.</li>
     <li>Giữ máy tính và Chrome luôn mở. Mỗi bài mở một cửa sổ nhỏ rồi tự đóng.</li></ol>
     <h3>Cách 1: Duyệt rồi đăng (nên dùng)</h3>
-    <p>Chờ AI viết xong, đọc, sửa hoặc bỏ từng bài, rồi bấm <b>Duyệt và đăng</b>. Phần mềm đăng đúng nội dung đã duyệt.</p>
-    <h3>Cách 2: Đăng luôn không chờ duyệt</h3>
-    <p>Dùng khi chọn nhiều nhóm và không muốn chờ. Phần mềm đăng ngay, AI viết từng bài ngay trước lúc đăng, anh/chị có thể đóng trang này. Vì không đọc trước được, hãy kiểm tra kỹ tin đăng gốc và danh sách nhóm. Bài đã đăng xem lại ở khung <b>Vừa đăng</b> và mục <b>Báo cáo</b>.</p>
+    <p>Bấm <b>Bắt đầu đăng bài</b>, chờ AI viết xong, đọc, sửa hoặc bỏ từng bài, rồi bấm <b>Duyệt và đăng</b>. Phần mềm đăng đúng nội dung đã duyệt.</p>
+    <h3>Cách 2: Đăng ngay không chờ duyệt</h3>
+    <p>Chọn xong tài khoản, tin và nhóm, bấm <b>Đăng ngay không chờ duyệt</b> cạnh nút Bắt đầu đăng bài, không cần qua trang duyệt. Dùng khi chọn nhiều nhóm và không muốn chờ. Phần mềm đăng ngay, AI viết từng bài ngay trước lúc đăng, anh/chị có thể đóng trang này. Vì không đọc trước được, hãy kiểm tra kỹ tin đăng gốc và danh sách nhóm. Bài đã đăng xem lại ở khung <b>Vừa đăng</b> và mục <b>Báo cáo</b>.</p>
     <h3>Khi đang đăng</h3>
     <ul><li><b>Tạm dừng</b> để nghỉ rồi đăng tiếp; <b>Dừng lại</b> để bỏ các nhóm chưa đăng.</li>
     <li>Nên đặt khoảng cách giữa hai nhóm từ <b>80-100 giây</b> trong mục Cài đặt. Đăng quá dày dễ bị khoá tài khoản.</li>

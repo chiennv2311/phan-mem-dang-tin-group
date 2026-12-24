@@ -269,7 +269,7 @@
     const wait = Math.ceil((s.nextAt - Date.now()) / 1000), times = Number((s.repeat || '').split('|')[1]), round = s.repeat ? `Lượt ${s.round}${times ? '/' + (times + 1) : ''}. ` : '';
     const rest = s.status === 'running' && s.restUntil ? `Lượt ${s.round + 1}${times ? '/' + (times + 1) : ''} bắt đầu lúc ${new Date(s.restUntil).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })}. Giữ Chrome luôn mở.` : '';
     const line = s.status === 'running' ? (s.current ? 'Đang đăng: ' + s.current : wait > 0 ? `Nhóm tiếp theo sau khoảng ${wait} giây` : 'Đang chuẩn bị nhóm tiếp theo') : s.total ? 'Lượt gần nhất: ' + when(s.startedAt) : 'Chọn tài khoản, tin đăng và nhóm rồi bấm Bắt đầu.';
-    fill('#ctrl', `<div class="row"><div class="now"><h2>${rest ? 'Đang nghỉ giữa hai lượt' : title}</h2><p>${esc(rest || line)}</p></div><div class="btns">${s.status === 'paused' ? '<button class="main" data-do="resume">Tiếp tục đăng</button>' : `<button class="main" data-do="start" ${s.status !== 'idle' ? 'disabled' : ''}>Bắt đầu đăng bài</button>`}
+    fill('#ctrl', `<div class="row"><div class="now"><h2>${rest ? 'Đang nghỉ giữa hai lượt' : title}</h2><p>${esc(rest || line)}</p></div><div class="btns">${s.status === 'paused' ? '<button class="main" data-do="resume">Tiếp tục đăng</button>' : `<button class="main" data-do="start" ${s.status !== 'idle' ? 'disabled' : ''}>Bắt đầu đăng bài</button>`}${s.status === 'idle' && !D.old ? '<button data-do="postNow">Đăng ngay không chờ duyệt</button>' : ''}
       <button data-do="pause" ${s.status !== 'running' ? 'disabled' : ''}>Tạm dừng</button><button data-do="stop" ${s.status === 'idle' ? 'disabled' : ''}>Dừng lại</button></div></div>
       <div class="bar" role="progressbar" aria-label="Tiến độ" aria-valuenow="${w}" aria-valuemin="0" aria-valuemax="100"><i style="width:${w}%"></i></div>
       <p>${s.total ? `${round}Đã đăng ${s.done}, thất bại ${s.failed}, còn ${s.left} / ${s.total} nhóm. ${s.retry ? `Có ${s.retry} bài lỗi chờ thử lại cuối lượt. ` : ''}` : ''}${s.today ? `Hôm nay đã đăng ${s.today.used}/${s.today.max} bài. ` : ''}${online()}${D.drafts.length ? ` <button class="link" data-do="review">${D.drafts.every(d => d.status === 'approved') ? `${D.drafts.length} bài đã duyệt, chờ lịch` : `Xem ${D.drafts.length} bài chờ duyệt`}</button>` : ''}</p>`);
@@ -343,6 +343,18 @@
       if (D.drafts.length && !await ask('Soạn lượt mới', `Đang có ${D.drafts.length} bài soạn trước đó. Soạn lại sẽ thay thế các bài này.`, 'Soạn mới')) return;
       if (D.old) return act(b, async () => { await flush(); await api('start'); D.status = await api('status'); live(); tick(); }, 'Đã bắt đầu. Apps Script chưa cập nhật nên chưa có bước duyệt bài.');
       act(b, async () => { await flush(); const r = await api('draftNew'); D.drafts = r.drafts; await go('review'); if (r.skipped) toast(`Bỏ qua ${r.skipped} nhóm chưa có tài khoản tham gia.`); writeDrafts(); });
+    },
+    postNow: async b => {
+      if (!D.now) return toast('Apps Script chưa cập nhật bản mới nhất nên chưa dùng được nút này.');
+      const n = picked().length, names = D.templates.filter(t => t.selected).map(t => t.name), repeat = on(D.settings.repeat) ? D.settings.repeatRest + '|' + D.settings.repeatTimes : '', rep = repeat.split('|');
+      if (!n || !names.length) return toast(n ? 'Hãy tích chọn ít nhất một tin đăng.' : 'Hãy tích chọn tài khoản và ít nhất một nhóm.');
+      if (!await ask('Đăng ngay không chờ duyệt', `Đăng ngay vào ${n} nhóm từ ${names.length > 3 ? names.length + ' tin đã chọn' : 'tin: ' + names.join(', ')}. AI viết từng bài ngay trước lúc đăng, giữ nguyên số liệu, anh/chị sẽ không đọc trước được.${rep[1] ? ` Đăng xong sẽ lặp lại thêm ${rep[1]} lần, mỗi lần nghỉ ${rep[0]} phút.` : ''}${D.drafts.length ? ` ${D.drafts.length} bài soạn trước đó sẽ bị thay thế.` : ''} Hãy chắc chắn tin đăng và danh sách nhóm đã đúng.`, 'Đăng ngay')) return;
+      if (D.groups.some(g => g.selected && !ofPicked(g))) markDirty('Nhom');
+      act(b, async () => {
+        await flush(); const r = await api('draftNew'); D.drafts = r.drafts; live();
+        await api('draftApprove', { wait: false, now: true, repeat, items: r.drafts.map(d => ({ id: d.id, content: '', writing: true })) });
+        await reload(); await go('post'); toast(`Đã bắt đầu đăng vào ${r.drafts.length} nhóm.${r.skipped ? ` Bỏ qua ${r.skipped} nhóm chưa có tài khoản tham gia.` : ''} Giữ máy tính và Chrome luôn mở.`);
+      });
     },
     review: async () => { await go('review'); if (D.drafts.some(d => d.status === 'writing')) writeDrafts(); },
     approveNow: async b => {

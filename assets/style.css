@@ -126,7 +126,7 @@ dialog pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; max-
   .p-post .recent { order: -1; } .p-post .ctrl { order: -2; }
   .card { flex: none; }
   .card > .scroll { max-height: 330px; } .card > .drafts, .guide > .scroll, .p-guide .scroll { max-height: none; }
-  .ctrl .btns { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 8px; } .ctrl .btns .main { grid-column: 1 / -1; min-height: 50px; }
+  .ctrl .btns { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 8px; } .ctrl .btns .main, .ctrl .btns [data-do=postNow] { grid-column: 1 / -1; } .ctrl .btns .main { min-height: 50px; }
   .edit textarea { min-height: 240px; }
   .cols { grid-template-columns: 1fr; }
   #toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
