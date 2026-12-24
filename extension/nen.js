@@ -51,8 +51,21 @@ async function call(tab, fn, ...args) {
   return r.result.ok;
 }
 
+/** Lần trước không rõ bài đã lên chưa: tìm trong nhóm, ở trang bài của mình rồi trang bài chờ duyệt. Có rồi thì trả về trạng thái, chưa có thì null. */
+async function posted(j, uid) {
+  const path = '/groups/' + encodeURIComponent(j.groupId), look = p => inWindow(path + p, async tab => {
+    await call(tab, 'check', uid);
+    return new URL((await chrome.tabs.get(tab)).url).pathname.includes(p.split('/')[1]) ? call(tab, 'look', j.content) : 'khongro'; // bị chuyển sang trang khác
+  });
+  const mine = await look('/user/' + uid + '/');
+  if (mine === 'co') return 'success';
+  if (await look('/my_pending_content') === 'co') return 'pending';
+  if (mine !== 'khong') throw new Error('Không kiểm tra được bài đã lên nhóm hay chưa nên không đăng lại, để tránh trùng. Hãy xem trong nhóm.');
+  return null;
+}
 async function post(j) {
   const l = await link_(), images = [];
+  if (j.check) { const s = await posted(j, l.uid); if (s) return s; }
   for (const id of j.images) images.push((await api('image', { id })).data);
   const path = '/groups/' + encodeURIComponent(j.groupId);
   return inWindow(path, async tab => {
@@ -88,9 +101,9 @@ async function tick() {
   try {
     for (const c of p.commands) await command(c);
     if (p.status !== 'running') return;
-    const r = await api('claim');
+    const r = await api('claim', { check: true });
     if (!r?.job) return;
-    const out = { id: r.job.id };
+    const out = { id: r.job.id, check: true }; // check: bản này biết tìm lại bài trong nhóm
     try { out.status = await post(r.job); } catch (e) { Object.assign(out, { status: 'failed', error: e.message, accountStatus: e.accountStatus }); }
     await sure('result', out);
   } finally { busy = false; }

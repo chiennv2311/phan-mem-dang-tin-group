@@ -80,13 +80,20 @@ globalThis.MHA ||= (() => {
     if (!send) stop('Nút Đăng không sáng lên sau 60 giây, chưa đăng.' + detail(text));
     if (!flat(el.innerText).includes(flat(text))) stop('Nội dung nhập vào ô viết bài không khớp, đã dừng trước khi đăng.');
     send.click();
-    // Từ đây không bao giờ thử lại, để tránh đăng trùng.
+    // Từ đây không được bấm lại, để tránh đăng trùng. Lần thử lại ở cuối lượt phải qua look() trước.
     const blocked = () => { if (ND.biChan.test(notices(text))) stop('Facebook đang hạn chế tài khoản này đăng bài.', 'blocked'); };
     const closed = await until(() => { hidden(); blocked(); return !dialog.isConnected || !seen(dialog); }, 90000);
     if (!closed) stop('Đã bấm Đăng nhưng Facebook không xác nhận. Hãy kiểm tra lại trong nhóm.' + detail(text));
     await sleep(3000);
     blocked();
     return ND.choDuyet.test(document.body.innerText) ? 'pending' : 'success';
+  }
+  /** Tìm bài của mình trong trang đang mở, so theo chữ và số ở đầu bài. co: thấy; khong: trang mở được mà không có; khongro: không xác định được. */
+  async function look(text) {
+    const norm = s => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), key = norm(text).slice(0, 60), main = () => document.querySelector('[role=main]');
+    if (key.length < 20 || !await until(() => main() && norm(main().innerText), 15000)) return 'khongro';
+    for (let i = 0; i < 5; i++) { await sleep(1500); if (norm(document.body.innerText).includes(key)) return 'co'; scrollTo(0, document.body.scrollHeight); }
+    return 'khong';
   }
   async function scan() {
     const found = new Map(), skip = ['joins', 'feed', 'discover', 'create', 'search', 'notifications'];
@@ -102,5 +109,5 @@ globalThis.MHA ||= (() => {
     }
     return [...found.values()];
   }
-  return { check, ready, post, scan, hidden };
+  return { check, ready, post, look, scan, hidden };
 })();

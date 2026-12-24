@@ -19,7 +19,7 @@ const TABS = {
   TinMau: [['id', 'Mã'], ['name', 'Tên tin'], ['content', 'Nội dung'], ['selected', 'Dùng để đăng'], ['updatedBy', 'Người sửa'], ['updatedAt', 'Ngày sửa']],
   Anh: [['id', 'Mã'], ['templateId', 'Mã tin mẫu'], ['fileId', 'Mã file Drive'], ['name', 'Tên ảnh'], ['thumb', 'Ảnh thu nhỏ'], ['addedAt', 'Ngày thêm']],
   Lich: [['id', 'Mã'], ['name', 'Tên lịch'], ['time', 'Giờ'], ['days', 'Thứ (1=T2..7=CN)'], ['date', 'Ngày (nếu chạy 1 lần)'], ['enabled', 'Bật'], ['owner', 'Người đặt'], ['lastFired', 'Chạy gần nhất']],
-  BaiDang: [['id', 'Mã bài'], ['runId', 'Mã lượt'], ['time', 'Thời gian'], ['status', 'Trạng thái'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung bài'], ['ai', 'AI viết lại'], ['error', 'Lỗi'], ['owner', 'Người đăng'], ['approvedBy', 'Người duyệt nội dung']],
+  BaiDang: [['id', 'Mã bài'], ['runId', 'Mã lượt'], ['time', 'Thời gian'], ['status', 'Trạng thái'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung bài'], ['ai', 'AI viết lại'], ['error', 'Lỗi'], ['owner', 'Người đăng'], ['approvedBy', 'Người duyệt nội dung'], ['tried', 'Đã thử lại']],
   BanNhap: [['id', 'Mã'], ['status', 'Trạng thái (writing, ready, approved)'], ['time', 'Thời gian'], ['groupId', 'Mã nhóm'], ['groupName', 'Tên nhóm'], ['groupUrl', 'Link nhóm'], ['accountId', 'Mã tài khoản'], ['accountName', 'Tài khoản'], ['templateId', 'Mã tin mẫu'], ['templateName', 'Tin mẫu'], ['content', 'Nội dung'], ['ai', 'AI viết lại'], ['note', 'Ghi chú'], ['owner', 'Người soạn'], ['repeat', 'Lặp lại (phút nghỉ|số lần)']],
   Loi: [['time', 'Thời gian'], ['kind', 'Loại'], ['owner', 'Người đăng'], ['message', 'Nội dung lỗi'], ['notified', 'Đã gửi email']],
   CaiDat: [['key', 'Mục'], ['value', 'Giá trị']],
@@ -116,10 +116,10 @@ function usedToday_() {
 }
 function countPost_() { props_().setProperty('DEM_NGAY', now_().slice(0, 10) + '|' + (usedToday_() + 1)); }
 /** Dừng hẳn lượt đăng, kể cả đang lặp lại, khi đủ số bài trong ngày. */
-function stopFull_(st, queued) {
+function stopFull_(st, queued, keep) {
   queued.forEach(r => save_('BaiDang', r, { status: 'cancelled' }));
-  setState_(Object.assign(st, { status: 'idle' }));
   logError_('post', st.owner, 'Đã đủ ' + settings_().maxPerDay + ' bài hôm nay nên phần mềm dừng đăng' + (queued.length ? ', bỏ qua ' + queued.length + ' nhóm còn lại' : '') + (st.repeat ? ' và dừng lặp lại' : '') + '.');
+  setState_(Object.assign(st, keep ? { repeat: '' } : { status: 'idle' })); // keep: còn bài chờ thử lại, đã tính lượt từ lần đầu
 }
 const isFull_ = () => usedToday_() >= Number(settings_().maxPerDay);
 function state_() { return JSON.parse(props_().getProperty('STATE') || '{"status":"idle"}'); }
@@ -259,7 +259,7 @@ function status_() {
     status: st.status, startedAt: st.startedAt || '', owner: st.owner || '', nextAt: st.nextAt || 0,
     today: { used: usedToday_(), max: Number(settings_().maxPerDay) },
     repeat: st.repeat || '', round: st.round || 1, restUntil: st.status === 'idle' ? 0 : st.restUntil || 0,
-    total: run.length, done: n(['success', 'pending']), failed: n(['failed']), left: n(['queued', 'posting']),
+    total: run.length, done: n(['success', 'pending']), failed: n(['failed']), left: n(['queued', 'posting']), retry: st.status === 'idle' ? 0 : run.filter(r => r.status === 'queued' && r.tried).length,
     workerOnline: online_(null) || accounts.some(a => a.online),
     current: run.filter(r => r.status === 'posting').map(r => r.groupName + ' (' + r.accountName + ')')[0] || '',
     recent: list.filter(r => ['success', 'pending', 'failed'].indexOf(r.status) >= 0).slice(-30).reverse().map(brief_),
@@ -325,7 +325,7 @@ const USER = {
     const s = state_();
     if (s.status === 'idle') return;
     setState_(Object.assign(s, { status: 'idle' }));
-    rows_('BaiDang', (s.total || 0) + 50).filter(r => r.runId === s.runId && r.status === 'queued').forEach(r => save_('BaiDang', r, { status: 'cancelled' }));
+    rows_('BaiDang', (s.total || 0) + 50).filter(r => r.runId === s.runId && r.status === 'queued').forEach(r => r.tried ? close_(r, { status: 'failed', error: r.error }) : save_('BaiDang', r, { status: 'cancelled' })); // bài chờ thử lại đã đăng hỏng một lần
   }),
 
   // Tin mẫu
@@ -581,7 +581,7 @@ function pick_(accounts, templates, history) {
 function shuffle_(l) { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)), x = l[i]; l[i] = l[j]; l[j] = x; } return l; }
 const memberOf_ = (g, a) => g.accounts === '*' || String(g.accounts).split(',').indexOf(a.id) >= 0;
 
-function reserve_(who) {
+function reserve_(who, check) {
   const st = state_();
   if (st.status !== 'running') return null;
   if (Date.now() < (st.nextAt || 0)) return { wait: st.nextAt - Date.now() };
@@ -589,22 +589,22 @@ function reserve_(who) {
   const list = rows_('BaiDang', (st.total || 0) + 2000), run = list.filter(r => r.runId === st.runId);
   if (st.restUntil) { nextRound_(st, run); return { wait: 1000 }; }
   const all = rows_('TaiKhoanFB'), isMine = mine_(who);
-  // Mỗi nơi chạy chỉ làm từng bài một, nên bài của chính nó còn "đang đăng" lúc này là bài bị ngắt giữa chừng. Không đăng lại để tránh trùng.
+  // Mỗi nơi chạy chỉ làm từng bài một, nên bài của chính nó còn "đang đăng" lúc này là bài bị ngắt giữa chừng.
   // Bài do nơi khác đang đăng thì chờ, quá 15 phút mới coi là bị ngắt.
   for (const r of run.filter(x => x.status === 'posting')) {
     const a = all.find(x => x.id === r.accountId), age = Date.now() - Date.parse(String(r.time).replace(' ', 'T') + '+07:00');
     if (a && !isMine(a) && age < 15 * 60000) return { wait: 5000 };
-    close_(r, { status: 'failed', error: 'Bị ngắt giữa chừng, không rõ đã lên bài chưa. Hãy kiểm tra nhóm.' });
+    if (retry_(st, r, 'Bị ngắt giữa chừng, không rõ đã lên bài chưa. Hãy kiểm tra nhóm.', check && a && isMine(a))) { setState_(Object.assign(st, { nextAt: Date.now() + settings_().delaySec * 1000 })); return { wait: 1000 }; }
   }
-  const queued = run.filter(x => x.status === 'queued');
-  if (queued.length && isFull_()) { stopFull_(st, queued); return null; }
+  const fresh = run.filter(x => x.status === 'queued' && !x.tried), again = run.filter(x => x.status === 'queued' && x.tried); // bài thử lại để cuối danh sách
+  if (fresh.length && isFull_()) { stopFull_(st, fresh, again.length > 0); if (!again.length) return null; }
   const groups = rows_('Nhom'), accounts = all.filter(a => yes_(a.selected) && a.status === 'active' && a.host !== 'ext'); // chưa duyệt thì chỉ máy trạm được đăng
   let waiting = false;
   const templates = rows_('TinMau').filter(t => yes_(t.selected)), recent = id => list.filter(x => x.templateId === id && x.content).slice(-3).map(x => x.content);
-  for (const r of run.filter(x => x.status === 'queued')) {
+  for (const r of fresh.filter(x => x.status === 'queued').concat(again)) {
     if (r.approvedBy) { // đã duyệt: đăng đúng nội dung, đúng nhóm, đúng tài khoản người dùng đã xem
       const a = all.find(x => x.id === r.accountId);
-      if (!a || a.status !== 'active') { close_(r, { status: 'failed', error: 'Tài khoản Facebook này không còn hoạt động, chưa đăng.' }); continue; }
+      if (!a || a.status !== 'active') { close_(r, { status: 'failed', error: r.tried ? r.error : 'Tài khoản Facebook này không còn hoạt động, chưa đăng.' }); continue; }
       if (!online_(a)) { waiting = true; continue; }
       if (!isMine(a)) return { wait: 5000 };
       const t = r.content ? null : rows_('TinMau').find(x => x.id === r.templateId);
@@ -627,6 +627,16 @@ function reserve_(who) {
   if (waiting) return { wait: 20000 };
   endRound_(st, run);
   return null;
+}
+const SURE_ = /chưa đăng|dừng trước khi đăng|Nút Đăng không sáng|Không thấy (ô viết bài|chỗ thêm ảnh)|Ảnh tải lên/; // lỗi chắc chắn bài chưa lên
+/** Bài hỏng lần đầu được xếp xuống cuối danh sách để thử lại đúng một lần (trả về true), không thì chốt là thất bại.
+ *  Lỗi không rõ bài đã lên chưa thì chỉ thử lại khi tiện ích kiểm tra được trong nhóm (nội dung AI viết riêng, lượt đầu), để không đăng trùng. */
+function retry_(st, r, error, check) {
+  const sure = SURE_.test(error.split(' [Facebook hiện')[0]), a = rows_('TaiKhoanFB').find(x => x.id === r.accountId);
+  const ok = r.approvedBy && !r.tried && r.runId === st.runId && st.status !== 'idle' && a && a.status === 'active' && rows_('Nhom').some(g => g.id === r.groupId) && (sure || (check && yes_(r.ai) && (st.round || 1) === 1));
+  if (ok) save_('BaiDang', r, { status: 'queued', tried: sure ? '1' : 'check', error: error });
+  else close_(r, { status: 'failed', error: (r.tried ? 'Đã thử lại 1 lần. ' : '') + error });
+  return !!ok;
 }
 function close_(r, patch) {
   save_('BaiDang', r, Object.assign({ time: now_() }, patch));
@@ -695,20 +705,21 @@ const WORKER = {
   },
   claim: (q, who) => {
     props_().setProperty(hbKey_(who), String(Date.now()));
-    const job = locked_(() => reserve_(who));
+    const job = locked_(() => reserve_(who, q.check === true));
     if (!job || job.wait) return job;
     const w = !job.template ? { text: job.row.content, ai: yes_(job.row.ai) } : write_(job.template, job.recent, settings_()); // gọi AI ngoài khoá để không chặn người dùng
     return locked_(() => {
       const st = state_(), r = rows_('BaiDang', (st.total || 0) + 50).find(x => x.id === job.row.id);
       if (!r || r.status !== 'posting') return null;
       if (st.status !== 'running' || st.runId !== r.runId) { // người dùng vừa bấm Dừng hoặc Tạm dừng
+        if (r.tried && st.status === 'idle') { close_(r, { status: 'failed', error: r.error }); return null; }
         save_('BaiDang', r, Object.assign({ status: st.status === 'paused' && st.runId === r.runId ? 'queued' : 'cancelled' }, r.approvedBy ? {} : { accountId: '', accountName: '', templateId: '', templateName: '' }));
         return null;
       }
-      countPost_();
+      if (!r.tried) countPost_(); // thử lại vẫn là một bài
       save_('BaiDang', r, { content: w.text, ai: String(w.ai) });
       if (w.error && st.aiError !== w.error) { logError_('tech', r.owner, w.error); setState_(Object.assign(st, { aiError: w.error })); }
-      return { job: { id: r.id, accountId: r.accountId, groupId: r.groupId, groupName: r.groupName, content: w.text, images: rows_('Anh').filter(i => i.templateId === r.templateId).map(i => i.id) } };
+      return { job: { id: r.id, accountId: r.accountId, groupId: r.groupId, groupName: r.groupName, content: w.text, check: r.tried === 'check', images: rows_('Anh').filter(i => i.templateId === r.templateId).map(i => i.id) } };
     });
   },
   image: q => {
@@ -721,12 +732,12 @@ const WORKER = {
     const owner = rows_('TaiKhoanFB').find(x => x.id === r.accountId);
     if (owner && !mine_(who)(owner)) return; // bài của nơi chạy khác
     if (['success', 'pending', 'failed'].indexOf(q.status) < 0) fail_('Kết quả không hợp lệ.');
-    close_(r, { status: q.status, error: q.status === 'failed' ? String(q.error || 'Không rõ lỗi').slice(0, 500) : '' });
     if (q.accountStatus) {
       const a = rows_('TaiKhoanFB').find(x => x.id === r.accountId);
       if (a) save_('TaiKhoanFB', a, { status: q.accountStatus === 'blocked' ? 'blocked' : 'logged_out', note: String(q.error || '').slice(0, 300) });
       logError_('account', r.owner, 'Tài khoản Facebook "' + r.accountName + '" đã ngừng đăng: ' + q.error);
     }
+    if (q.status === 'failed') retry_(st, r, String(q.error || 'Không rõ lỗi').slice(0, 500), q.check === true); else close_(r, { status: q.status, error: '' });
     if (st.runId === r.runId) setState_(Object.assign(st, { nextAt: Date.now() + settings_().delaySec * 1000 }));
   }),
   commandDone: (q, who) => locked_(() => {

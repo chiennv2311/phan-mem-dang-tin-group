@@ -305,3 +305,26 @@ test('đăng luôn không chờ duyệt: AI viết ngay trước lúc đăng, sa
   moi(); must(u('stop')); assert.ok(!claim()); assert.equal(be.sim.calls, n1);
   moi(); must(u('deleteTemplate', { id: be.rows('TinMau')[0].id })); assert.ok(!claim()); assert.equal(be.sim.calls, n1); assert.equal(st().status, 'idle'); assert.equal(be.rows('BaiDang').filter(r => /đã bị xoá trước khi AI viết/.test(r.error)).length, 5);
 });
+
+test('bài lỗi được thử lại đúng 1 lần sau khi hết danh sách, không rõ đã lên chưa thì phải kiểm tra trước', () => {
+  const { be, u, w, must } = ready({ groups: 3, accounts: 1, templates: 1 }), st = () => JSON.parse(be.props.STATE), T0 = be.sim.clock = Date.parse('2027-01-05T08:00:00+07:00'); must(w('poll'));
+  const CHUA = 'Nút Đăng không sáng lên sau 60 giây, chưa đăng.', MO = 'Đã bấm Đăng nhưng Facebook không xác nhận. Hãy kiểm tra lại trong nhóm. [Facebook hiện: chưa đăng]';
+  const bat = () => { if (be.props.STATE && st().status !== 'idle') must(u('stop')); const l = must(u('draftNew')).drafts; l.forEach(d => must(u('draftWrite', { id: d.id }))); must(u('draftApprove', { items: must(u('bootstrap')).drafts.map(d => ({ id: d.id, content: d.content })) })); };
+  const claim = (d = { check: true }) => { be.sim.clock += 40000; must(w('poll')); return must(w('claim', d))?.job; }, tra = (j, status, d = {}) => must(w('result', { id: j.id, status, check: true, ...d })), loi = () => be.rows('Loi').length, bai = j => be.rows('BaiDang').find(r => r.id === j.id);
+  // lỗi chắc chắn chưa đăng: để cuối, chưa báo lỗi, không tính thêm lượt trong ngày
+  bat(); const a = claim(); tra(a, 'failed', { error: CHUA }); assert.equal(bai(a).status, 'queued'); assert.equal(loi(), 0); assert.equal(must(u('status')).retry, 1); assert.equal(must(u('status')).failed, 0);
+  const b = claim(); tra(b, 'success'); const c = claim(); assert.ok(b.id !== a.id && c.id !== a.id); tra(c, 'failed', { error: MO });
+  const a2 = claim(); assert.equal(a2.id, a.id); assert.equal(a2.content, a.content); assert.equal(a2.check, false); tra(a2, 'success'); assert.equal(bai(a).status, 'success'); assert.equal(bai(a).error, '');
+  const c2 = claim(); assert.equal(c2.id, c.id); assert.equal(c2.check, true); tra(c2, 'failed', { error: MO }); assert.equal(bai(c).status, 'failed'); assert.match(bai(c).error, /^Đã thử lại 1 lần/); assert.equal(loi(), 1);
+  assert.ok(!claim()); assert.equal(st().status, 'idle'); assert.equal(must(u('status')).today.used, 3); assert.equal(must(u('report', { range: 'today' })).failed, 1);
+  // tiện ích cũ không kiểm tra được: không rõ thì không thử lại; tài khoản bị chặn: không thử lại
+  bat(); const d = claim({}); must(w('result', { id: d.id, status: 'failed', error: MO })); assert.equal(bai(d).status, 'failed');
+  // Dừng lại: bài chờ thử lại chốt là thất bại, giữ lỗi gốc
+  const e = claim(); tra(e, 'failed', { error: CHUA }); must(u('stop')); assert.equal(bai(e).status, 'failed'); assert.equal(bai(e).error, CHUA); assert.ok(!claim());
+  // bị ngắt giữa chừng: bản mới thử lại có kiểm tra
+  bat(); const f = claim(); let g = claim(); assert.ok(!g); assert.equal(bai(f).tried, 'check'); tra(claim(), 'success'); tra(claim(), 'success'); g = claim(); assert.equal(g.id, f.id); assert.equal(g.check, true); tra(g, 'pending'); assert.ok(!claim()); assert.equal(st().status, 'idle');
+  // đủ số bài trong ngày: bài chờ thử lại vẫn được thử, nhóm còn lại bị bỏ
+  be.sim.clock = T0 + 864e5; must(w('poll')); bat(); must(u('saveSettings', { settings: { delaySec: 30, alertEmail: 'chu@example.com', maxPerDay: '1' } }));
+  const h = claim(); tra(h, 'failed', { error: CHUA }); const h2 = claim(); assert.equal(h2.id, h.id); tra(h2, 'success'); assert.ok(!claim()); assert.equal(st().status, 'idle'); assert.equal(must(u('status')).today.used, 1);
+  be.sim.clock += 864e5; must(w('poll')); must(u('saveSettings', { settings: { delaySec: 30, alertEmail: 'chu@example.com', maxPerDay: '100' } })); bat(); const k = claim(); tra(k, 'failed', { error: CHUA, accountStatus: 'blocked' }); assert.equal(bai(k).status, 'failed');
+});

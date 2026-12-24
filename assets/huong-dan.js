@@ -49,6 +49,7 @@ window.MHA_GUIDE = [
     <ul><li><b>Tạm dừng</b> để nghỉ rồi đăng tiếp; <b>Dừng lại</b> để bỏ các nhóm chưa đăng.</li>
     <li>Nên đặt khoảng cách giữa hai nhóm từ <b>80-100 giây</b> trong mục Cài đặt. Đăng quá dày dễ bị khoá tài khoản.</li>
     <li><b>Số bài đăng tối đa trong 1 ngày</b> đặt trong mục Cài đặt, mặc định 100, cao nhất 300, cộng mọi tài khoản.</li>
+    <li>Bài lỗi được <b>tự thử lại 1 lần</b> sau khi đăng hết danh sách. Nếu lần đầu không rõ bài đã lên chưa, phần mềm tìm trong nhóm trước, chưa có mới đăng lại.</li>
     <li>Kết quả "Chờ duyệt" nghĩa là quản trị viên của nhóm Facebook chưa duyệt bài.</li></ul>`],
   ['lich', 'Lên lịch đăng', 'cal', `
     <p>Dùng khi muốn soạn trước và để phần mềm tự đăng vào giờ đã chọn.</p>

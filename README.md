@@ -56,12 +56,12 @@ Chỉ cài trên **một** máy. Nhật ký và ảnh chụp bài lỗi nằm tr
 - Bấm **Bắt đầu đăng bài**: AI soạn sẵn từng bài, người dùng sửa, bỏ hoặc duyệt rồi phần mềm mới đăng. **Duyệt, chờ lịch** giữ các bài đã duyệt cho lịch gần nhất, dùng một lần. **Đăng luôn không chờ duyệt** (hiện khi AI đang viết): người dùng xác nhận tin gốc và danh sách nhóm, máy chủ viết từng bài ngay trước lúc đăng; AI lỗi hoặc sai số liệu thì dùng tin gốc. Bài đăng qua tiện ích Chrome phải qua một trong hai cách này.
 - Nội dung mục **Hướng dẫn** nằm ở `assets/huong-dan.js`.
 - Mỗi lượt đăng một bài vào mỗi nhóm đã chọn, thứ tự nhóm ngẫu nhiên. Tài khoản xoay vòng; mỗi nhóm nhận ngẫu nhiên một trong các tin đăng đã chọn. Tối đa 10 tài khoản Facebook, không giới hạn số tin đăng.
-- **Lặp lại** (Cài đặt): hết một lượt, phần mềm nghỉ 30-240 phút rồi đăng lại đúng các bài đã duyệt vào đúng nhóm, 1-10 lần. Bấm Dừng lại để thôi lặp bất cứ lúc nào. Bài thất bại không đăng lại. Trong lúc đang lặp, lịch đăng khác phải chờ, quá 60 phút thì tính là lỡ. Chỉ áp dụng cho bài đã duyệt.
+- **Thử lại bài lỗi**: đăng hết danh sách, mỗi bài lỗi được thử lại đúng 1 lần, không tính thêm vào số bài trong ngày; chỉ lần cuối mới ghi thất bại và gửi email. Lỗi không rõ bài đã lên chưa (Facebook không xác nhận, bị ngắt giữa chừng) thì tiện ích tìm bài trong nhóm trước, thấy thì tính là đã đăng, không kiểm tra được thì không đăng lại. Không thử lại khi tài khoản bị hạn chế; trường hợp không rõ cũng không thử lại nếu bài dùng nguyên tin gốc hoặc đang ở lượt lặp.
+- **Lặp lại** (Cài đặt): hết một lượt, phần mềm nghỉ 30-240 phút rồi đăng lại đúng các bài đã duyệt vào đúng nhóm, 1-10 lần. Bấm Dừng lại để thôi lặp bất cứ lúc nào. Bài thất bại không vào lượt sau. Trong lúc đang lặp, lịch đăng khác phải chờ, quá 60 phút thì tính là lỡ. Chỉ áp dụng cho bài đã duyệt.
 - **Số bài đăng tối đa trong 1 ngày** (Cài đặt): mặc định 100, tối đa 300, cộng tất cả tài khoản Facebook, tính cả bài thất bại sau khi đã gửi sang Chrome. Đủ số này thì dừng lượt đăng và dừng lặp, sang ngày mới bấm đăng lại.
 - Hai nhóm cách nhau tối thiểu 30 giây, có thể tăng trong Cài đặt.
 - Bản AI làm mất hoặc thêm con số so với tin gốc sẽ bị loại; khi đó phần mềm đăng nguyên tin gốc.
 - Khi Facebook hạn chế hoặc đòi xác minh, tài khoản đó ngừng đăng ngay và chờ người dùng xử lý.
-- Bài bị ngắt giữa chừng được tính là thất bại và không đăng lại, để tránh trùng.
 - Email lỗi được gom và gửi mỗi 5 phút.
 
 ## Bảo trì

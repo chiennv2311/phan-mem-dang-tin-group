@@ -76,11 +76,13 @@ export function server(be, port = 0) {
     if (u.pathname === '/fbpost') { posts.push({ ...JSON.parse(body), uid: /c_user=(\w+)/.exec(q.headers.cookie)?.[1], at: Date.now() }); return r.end(); }
     if (u.pathname === '/fb/') return html('Facebook', { 'set-cookie': ['c_user=' + (/c_user=(\w+)/.exec(q.headers.cookie)?.[1] || 1000 + Math.floor(Math.random() * 9e6)) + '; Max-Age=99999; Path=/', 'xs=1; Max-Age=99999; Path=/'] });
     if (u.pathname === '/fb/groups/joins/') return html('<a href="/fb/groups/111/">Nhà đất Cầu Giấy</a><a href="/fb/groups/222/?x=1">=HYPERLINK("x")</a><a href="/fb/groups/feed/">Bảng tin</a><a href="/fb/groups/111/posts/9">bài</a>');
+    const xem = /^\/fb\/groups\/([\w.-]+)\/(user\/\d+\/|my_pending_content)$/.exec(u.pathname);
+    if (xem && !s.hong) return html(`<div role=main>Bài viết trong nhóm ${posts.filter(p => p.group === xem[1] && (p.group === 'choduyet') === (xem[2] === 'my_pending_content')).map(p => `<div role=article>${p.text.replace(/</g, '&lt;')}</div>`).join('') || 'Chưa có bài viết nào'}</div>`);
     if (u.pathname.startsWith('/fb/groups/')) return html(FB(u.pathname.split('/')[3]));
     if (u.pathname === '/config.js') return r.end(fs.readFileSync(path.join(ROOT, 'config.js'), 'utf8').replace(/API_URL: '[^']*'/, "API_URL: '/api'"));
     const f = path.join(ROOT, u.pathname === '/' ? 'index.html' : path.normalize(u.pathname));
     if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
     r.writeHead(200, { 'content-type': types[path.extname(f)] || 'text/plain' }); r.end(fs.readFileSync(f));
   });
-  return new Promise(ok => s.listen(port, '127.0.0.1', () => ok({ posts, url: 'http://127.0.0.1:' + s.address().port, close: () => s.close() })));
+  return new Promise(ok => s.listen(port, '127.0.0.1', () => ok({ posts, http: s, url: 'http://127.0.0.1:' + s.address().port, close: () => s.close() })));
 }

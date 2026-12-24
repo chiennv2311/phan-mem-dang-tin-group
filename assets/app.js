@@ -241,7 +241,7 @@
   const cmd = (a, c, t) => `<button data-do="cmd" data-cmd="${c}" data-id="${esc(a.id)}" ${a.command && !(a.command === 'login' && c === 'delete') ? 'disabled' : ''}>${t}</button>`;
   const full = () => D.status.accounts.length >= 10 ? 'disabled' : '';
   /* Tiện ích Chrome: trao đổi qua cầu nối cau-noi.js mà tiện ích gắn vào trang này. */
-  const EXT_VERSION = '1.2.0'; // phải trùng extension/manifest.json
+  const EXT_VERSION = '1.3.0'; // phải trùng extension/manifest.json
   let extId = null;
   const hasExt = () => !!document.documentElement.dataset.mhaExt;
   function ext(type, data = {}, ms = 60000) {
@@ -272,7 +272,7 @@
     fill('#ctrl', `<div class="row"><div class="now"><h2>${rest ? 'Đang nghỉ giữa hai lượt' : title}</h2><p>${esc(rest || line)}</p></div><div class="btns">${s.status === 'paused' ? '<button class="main" data-do="resume">Tiếp tục đăng</button>' : `<button class="main" data-do="start" ${s.status !== 'idle' ? 'disabled' : ''}>Bắt đầu đăng bài</button>`}
       <button data-do="pause" ${s.status !== 'running' ? 'disabled' : ''}>Tạm dừng</button><button data-do="stop" ${s.status === 'idle' ? 'disabled' : ''}>Dừng lại</button></div></div>
       <div class="bar" role="progressbar" aria-label="Tiến độ" aria-valuenow="${w}" aria-valuemin="0" aria-valuemax="100"><i style="width:${w}%"></i></div>
-      <p>${s.total ? `${round}Đã đăng ${s.done}, thất bại ${s.failed}, còn ${s.left} / ${s.total} nhóm. ` : ''}${s.today ? `Hôm nay đã đăng ${s.today.used}/${s.today.max} bài. ` : ''}${online()}${D.drafts.length ? ` <button class="link" data-do="review">${D.drafts.every(d => d.status === 'approved') ? `${D.drafts.length} bài đã duyệt, chờ lịch` : `Xem ${D.drafts.length} bài chờ duyệt`}</button>` : ''}</p>`);
+      <p>${s.total ? `${round}Đã đăng ${s.done}, thất bại ${s.failed}, còn ${s.left} / ${s.total} nhóm. ${s.retry ? `Có ${s.retry} bài lỗi chờ thử lại cuối lượt. ` : ''}` : ''}${s.today ? `Hôm nay đã đăng ${s.today.used}/${s.today.max} bài. ` : ''}${online()}${D.drafts.length ? ` <button class="link" data-do="review">${D.drafts.every(d => d.status === 'approved') ? `${D.drafts.length} bài đã duyệt, chờ lịch` : `Xem ${D.drafts.length} bài chờ duyệt`}</button>` : ''}</p>`);
     fill('#recent', s.recent.map(row).join('') || '<p class="empty">Chưa có bài nào.</p>');
   }
   let repList = [];

@@ -20,7 +20,7 @@ test('phiên bản tiện ích trên web khớp manifest', async () => {
   const v = JSON.parse(await fs.readFile(path.join(ROOT, 'extension/manifest.json'), 'utf8')).version;
   assert.ok((await fs.readFile(path.join(ROOT, 'assets/app.js'), 'utf8')).includes(`EXT_VERSION = '${v}'`));
 });
-test('kết nối Facebook sẵn có trong Chrome rồi đăng bài', { timeout: 100000 }, async () => {
+test('kết nối Facebook sẵn có trong Chrome rồi đăng bài', { timeout: 170000 }, async () => {
   const be = backend(), sv = await server(be), dir = await fs.mkdtemp(path.join(os.tmpdir(), 'mha-ext-')), ex = path.join(dir, 'ext');
   await fs.cp(path.join(ROOT, 'extension'), ex, { recursive: true });
   const edit = async (f, ...p) => { let s = await fs.readFile(path.join(ex, f), 'utf8'); for (const [a, b] of p) { assert.ok(s.includes(a)); s = s.replace(a, b); } await fs.writeFile(path.join(ex, f), s); };
@@ -59,6 +59,15 @@ test('kết nối Facebook sẵn có trong Chrome rồi đăng bài', { timeout:
     be.get(`mergeGroups_([{ id: 'treo', name: 'treo' }], '*', true)`);
     const stuck = (await one('treo')).error; be.props.STATE = '{"status":"idle"}';
     assert.match(stuck, /không xác nhận.*Hãy xác nhận trước khi đăng.*Cửa sổ: hiển thị bình thường/); assert.ok(!stuck.includes('72m2'), stuck);
+    // thử lại bài không rõ đã lên chưa: có rồi thì không đăng lại, chưa có mới đăng, không kiểm tra được thì thôi
+    const AI = 'Bản AI viết riêng cho nhóm này: căn 72m2 giá 3,5 tỷ, sổ đỏ, xem nhà ngay', job = (groupId, content = AI) => sw.evaluate(j => post(j).catch(e => 'lỗi: ' + e.message), { groupId, content, images: [], check: true }), so = () => sv.posts.length;
+    let m = so(); assert.equal(await job('hanoi'), 'success'); assert.equal(so(), m + 1); assert.equal(await job('hanoi'), 'success'); assert.equal(so(), m + 1);
+    assert.equal(await job('choduyet'), 'pending'); assert.equal(so(), m + 2); assert.equal(await job('choduyet'), 'pending'); assert.equal(so(), m + 2);
+    // cả vòng: Facebook không xác nhận, cuối lượt tìm thấy bài thì tính là đã đăng
+    be.props.STATE = '{"status":"idle"}'; be.get(`rows_('Nhom').forEach(x => save_('Nhom', x, { selected: String(x.id === 'treo') })); draftNew_('chu@example.com'); save_('BanNhap', rows_('BanNhap')[0], { ai: 'true', status: 'ready' }); USER.draftApprove({ items: drafts_('chu@example.com').map(d => ({ id: d.id, content: ${S(AI)} })) }, 'chu@example.com')`);
+    m = so(); await sw.evaluate(() => tick()); assert.equal(be.rows('BaiDang').at(-1).status, 'queued'); assert.equal(so(), m + 1); be.props.STATE = S({ ...JSON.parse(be.props.STATE), nextAt: 0 });
+    await sw.evaluate(() => tick()); assert.equal(be.rows('BaiDang').at(-1).status, 'success'); assert.equal(so(), m + 1); be.props.STATE = '{"status":"idle"}';
+    sv.http.hong = true; assert.match(await job('hanoi'), /Không kiểm tra được/); assert.equal(so(), m + 1); sv.http.hong = false;
     // đổi sang Facebook khác: không được đăng nhầm
     const n = sv.posts.length; await sw.evaluate(async () => { const { link } = await chrome.storage.local.get('link'); globalThis.old = link; await chrome.storage.local.set({ link: { ...link, uid: '999' } }); });
     assert.match((await one('hanoi')).error, /Facebook khác/); assert.equal(sv.posts.length, n); assert.equal(be.rows('TaiKhoanFB')[0].status, 'logged_out');
